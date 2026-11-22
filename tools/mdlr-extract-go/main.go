@@ -111,7 +111,10 @@ func run(root, outputDir string, timestamp uint64) error {
 			localResults := make(map[string][]Unit)
 
 			for _, file := range pkg.Syntax {
-				filePath := pkg.Fset.File(file.Pos()).Name()
+				// A file that imports "C" reaches us as cmd/cgo's rewrite in the
+				// build cache. Its //line directives point back at the source
+				// file, so take the name from the mapped position.
+				filePath := pkg.Fset.Position(file.Package).Filename
 
 				// Skip files outside the module root
 				if !strings.HasPrefix(filePath, root) {
@@ -124,7 +127,7 @@ func run(root, outputDir string, timestamp uint64) error {
 				}
 
 				// Skip generated files
-				if isGenerated(filePath, file) {
+				if isGenerated(filePath, file, pkg.Fset) {
 					continue
 				}
 
@@ -190,7 +193,7 @@ func run(root, outputDir string, timestamp uint64) error {
 }
 
 // isGenerated checks if a file is auto-generated.
-func isGenerated(path string, file *ast.File) bool {
+func isGenerated(path string, file *ast.File, fset *token.FileSet) bool {
 	base := filepath.Base(path)
 	if strings.HasSuffix(base, ".pb.go") || strings.HasSuffix(base, "_gen.go") {
 		return true
@@ -200,6 +203,11 @@ func isGenerated(path string, file *ast.File) bool {
 	for _, cg := range file.Comments {
 		if cg.Pos() >= file.Package {
 			break
+		}
+		// Skip cmd/cgo's own marker, which sits above its //line directive
+		// and so maps to the build-cache file rather than to path.
+		if fset.Position(cg.Pos()).Filename != path {
+			continue
 		}
 		for _, c := range cg.List {
 			if strings.Contains(c.Text, "Code generated") && strings.Contains(c.Text, "DO NOT EDIT") {
