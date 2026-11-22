@@ -177,7 +177,7 @@ pub fn extract_go(store: &CacheStore, generation_id: u64) -> Result<bool> {
         return Ok(true);
     }
 
-    let status = std::process::Command::new(&extract_bin)
+    let output = std::process::Command::new(&extract_bin)
         .arg("--root")
         .arg(workspace_root)
         .arg("--output")
@@ -186,11 +186,19 @@ pub fn extract_go(store: &CacheStore, generation_id: u64) -> Result<bool> {
         .arg(generation_id.to_string())
         .current_dir(workspace_root)
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
+        .output()
         .context("Failed to run mdlr-extract-go")?;
 
-    Ok(status.success())
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        anyhow::bail!(
+            "{} exited with {}: {}",
+            extract_bin.display(),
+            output.status,
+            stderr.trim()
+        );
+    }
+    Ok(true)
 }
 
 /// Detect whether the project has Python files.
