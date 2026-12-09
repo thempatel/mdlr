@@ -1,5 +1,5 @@
 use ra_ap_hir::db::HirDatabase;
-use ra_ap_hir::ModuleDef;
+use ra_ap_hir::{AsAssocItem, AssocItemContainer, ModuleDef};
 
 /// Return a fully-qualified `crate_name::path` string for a ModuleDef.
 ///
@@ -42,5 +42,30 @@ pub fn qualified_method_path(
         format!("{parent_path}::{}", name.as_str())
     } else {
         qualified_path(db, def)
+    }
+}
+
+/// Qualified path for a call target. A function inside an `impl` block gets
+/// the impl's self type in its path, matching the IDs the visitor gives
+/// methods; otherwise the call can't be matched to its unit and the edge is
+/// lost. Trait method declarations keep `qualified_path`.
+pub fn call_target_path(db: &dyn HirDatabase, def: ModuleDef) -> String {
+    let impl_self = match def {
+        ModuleDef::Function(func) => {
+            match func.as_assoc_item(db).map(|item| item.container(db)) {
+                Some(AssocItemContainer::Impl(impl_def)) => {
+                    impl_def.self_ty(db).as_adt()
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    match impl_self {
+        Some(adt) => {
+            let parent = qualified_path(db, ModuleDef::Adt(adt));
+            qualified_method_path(db, def, &parent)
+        }
+        None => qualified_path(db, def),
     }
 }

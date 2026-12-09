@@ -265,6 +265,111 @@ pub fn stringy() -> String {
 }
 
 #[test]
+fn calls_inherent_method_records_impl_type() {
+    let units = extract(
+        r#"
+pub struct Counter;
+impl Counter {
+    pub fn new() -> Self { Counter }
+    pub fn bump(&self) {}
+}
+pub fn caller() {
+    let c = Counter::new();
+    c.bump();
+}
+"#,
+    );
+
+    let f = &units["test_crate::caller"];
+    for expected in ["test_crate::Counter::new", "test_crate::Counter::bump"] {
+        assert!(
+            f.calls.iter().any(|c| c == expected),
+            "caller should call {expected}, got {:?}",
+            f.calls
+        );
+        assert!(
+            units.contains_key(expected),
+            "{expected} should be a unit id"
+        );
+    }
+}
+
+#[test]
+fn calls_inside_macro_arguments() {
+    let units = extract(
+        r#"
+macro_rules! twice { ($e:expr) => { ($e, $e) }; }
+pub fn helper() -> u32 { 1 }
+pub fn caller() -> (u32, u32) {
+    twice!(helper())
+}
+"#,
+    );
+
+    let f = &units["test_crate::caller"];
+    assert!(
+        f.calls.iter().any(|c| c == "test_crate::helper"),
+        "call inside macro should be found, got {:?}",
+        f.calls
+    );
+}
+
+#[test]
+fn calls_inside_unexpanded_std_macros() {
+    let units = extract(
+        r#"
+pub fn helper() -> u32 { 1 }
+pub fn render() -> u32 { 2 }
+pub fn fill() -> u32 { 3 }
+pub fn caller() {
+    println!("{} {}", helper(), format!("{}", render()));
+    let _v = vec![fill(); 2];
+}
+"#,
+    );
+
+    let f = &units["test_crate::caller"];
+    for expected in
+        ["test_crate::helper", "test_crate::render", "test_crate::fill"]
+    {
+        assert!(
+            f.calls.iter().any(|c| c == expected),
+            "{expected} should be found inside std macros, got {:?}",
+            f.calls
+        );
+    }
+}
+
+#[test]
+fn calls_function_used_as_value() {
+    let units = extract(
+        r#"
+pub struct Point;
+pub const LIMIT: u32 = 3;
+pub fn handler() {}
+pub fn caller() -> [(u32, fn()); 1] {
+    let _p = Point;
+    [(LIMIT, handler)]
+}
+"#,
+    );
+
+    let f = &units["test_crate::caller"];
+    assert!(
+        f.calls.iter().any(|c| c == "test_crate::handler"),
+        "function used as a value should count as a call, got {:?}",
+        f.calls
+    );
+    assert!(
+        !f.calls
+            .iter()
+            .any(|c| c == "test_crate::Point" || c == "test_crate::LIMIT"),
+        "only functions count when not called, got {:?}",
+        f.calls
+    );
+}
+
+#[test]
 fn calls_no_calls() {
     let units = extract(
         r#"
