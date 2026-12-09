@@ -46,33 +46,7 @@ fn collect_calls(
         } else if let Some(path_expr) = ast::PathExpr::cast(node.clone()) {
             resolve_path_expr(sema, &path_expr)
         } else if let Some(macro_call) = ast::MacroCall::cast(node.clone()) {
-            if macro_depth < MAX_MACRO_DEPTH {
-                match sema.expand_macro_call(&macro_call) {
-                    Some(expansion) => collect_calls(
-                        sema,
-                        db,
-                        &expansion.value,
-                        macro_depth + 1,
-                        calls,
-                    ),
-                    // Inside an expansion the scope belongs to a macro file,
-                    // and resolving a separately parsed path there reads the
-                    // expansion's span map with offsets from the wrong tree,
-                    // which can panic. Only fall back in real source files.
-                    None if macro_depth == 0 => {
-                        if let Some(scope) = sema.scope(macro_call.syntax()) {
-                            collect_unexpanded_macro_calls(
-                                db,
-                                &scope,
-                                &macro_call,
-                                0,
-                                calls,
-                            );
-                        }
-                    }
-                    None => {}
-                }
-            }
+            collect_macro_calls(sema, db, &macro_call, macro_depth, calls);
             None
         } else {
             None
@@ -80,6 +54,33 @@ fn collect_calls(
         if let Some(def) = def {
             push_call(db, def, calls);
         }
+    }
+}
+
+/// Search a macro call for calls: its expansion when rust-analyzer can expand
+/// it, otherwise its arguments parsed as expressions.
+fn collect_macro_calls(
+    sema: &Semantics<'_, RootDatabase>,
+    db: &RootDatabase,
+    macro_call: &ast::MacroCall,
+    macro_depth: usize,
+    calls: &mut Vec<String>,
+) {
+    if macro_depth >= MAX_MACRO_DEPTH {
+        return;
+    }
+    if let Some(expansion) = sema.expand_macro_call(macro_call) {
+        collect_calls(sema, db, &expansion.value, macro_depth + 1, calls);
+        return;
+    }
+    // Inside an expansion the scope belongs to a macro file, and resolving a
+    // separately parsed path there reads the expansion's span map with offsets
+    // from the wrong tree, which can panic. Only fall back in real source files.
+    if macro_depth > 0 {
+        return;
+    }
+    if let Some(scope) = sema.scope(macro_call.syntax()) {
+        collect_unexpanded_macro_calls(db, &scope, macro_call, 0, calls);
     }
 }
 
