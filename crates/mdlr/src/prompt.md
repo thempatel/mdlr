@@ -40,6 +40,11 @@ mdlr check --cov target/llvm-cov/lcov.info
 # Merge multiple LCOV files (e.g. frontend + backend monorepo)
 mdlr check --cov frontend/lcov.info --cov backend/lcov.info
 
+# Trace every area a change can reach (callers walked up to entry points)
+mdlr impact
+mdlr impact "mdlr::handle_check"
+mdlr impact --format json
+
 # List available metrics and their meanings
 mdlr metrics ls
 
@@ -72,10 +77,11 @@ mdlr metrics get cyclomatic
 4. Drill down with `mdlr check <symbol>` to get metrics for a specific unit
 5. Create a plan and consider alternatives before making changes
 6. Follow the plan to make the suggested improvements to the codebase
-7. Ensure all existing tests continue to pass by running `cargo test`
-8. Update or add tests as needed to cover your changes
-9. If you add a new metric, CLI command, or language support, update the relevant documentation as specified in CLAUDE.md
-10. **Commit your changes** (see Final Step below)
+7. Run `mdlr impact` and review every area it lists. For each area, write one line saying why your change reaches it, and say so plainly when you did not expect an area to be affected — then check that code. Also check each entry under `Gaps`: the graph cannot see all of their callers, so search for them yourself
+8. Ensure all existing tests continue to pass by running `cargo test`
+9. Update or add tests as needed to cover your changes
+10. If you add a new metric, CLI command, or language support, update the relevant documentation as specified in CLAUDE.md
+11. **Commit your changes** (see Final Step below)
 
 ## Important: Choose the Best Fix
 

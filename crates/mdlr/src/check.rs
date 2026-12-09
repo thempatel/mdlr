@@ -38,18 +38,21 @@ pub(crate) struct ComputedMetrics {
 }
 
 /// Context for the check command, bundling common resources
-struct CheckContext {
-    cwd: std::path::PathBuf,
-    store: CacheStore,
+pub(crate) struct CheckContext {
+    pub(crate) cwd: std::path::PathBuf,
+    pub(crate) store: CacheStore,
     config: config::Config,
-    progress: CheckProgress,
+    pub(crate) progress: CheckProgress,
     /// Generation ID (unix timestamp) shared across all extractors.
     /// Cache entries with `cached_at < generation_id` are stale.
-    generation_id: u64,
+    pub(crate) generation_id: u64,
 }
 
 impl CheckContext {
-    fn new(explicit_root: Option<&Path>, quiet: bool) -> Result<Self> {
+    pub(crate) fn new(
+        explicit_root: Option<&Path>,
+        quiet: bool,
+    ) -> Result<Self> {
         let cwd = env::current_dir()?;
         let root = find_project_root(&cwd, explicit_root);
         let store = CacheStore::open(&root)?;
@@ -269,7 +272,7 @@ fn run_extractor(
 }
 
 /// Run every language extractor whose project markers are present.
-fn run_extractors(ctx: &CheckContext, progress: &CheckProgress) {
+pub(crate) fn run_extractors(ctx: &CheckContext, progress: &CheckProgress) {
     let root = ctx.store.root();
     type ExtractFn = fn(&CacheStore, u64) -> Result<bool>;
     let extractors: [(&str, bool, ExtractFn); 4] = [
