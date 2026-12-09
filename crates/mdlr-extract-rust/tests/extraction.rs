@@ -264,6 +264,98 @@ pub fn stringy() -> String {
     );
 }
 
+/// Extract `source` and assert that `test_crate::caller` calls each of
+/// `expected` (full unit ids) and none of `unexpected`. Returns the units.
+fn assert_caller_calls(
+    source: &str,
+    expected: &[&str],
+    unexpected: &[&str],
+) -> HashMap<String, Unit> {
+    let units = extract(source);
+    let calls = &units["test_crate::caller"].calls;
+    for id in expected {
+        assert!(calls.iter().any(|c| c == id), "missing {id}, got {calls:?}");
+    }
+    for id in unexpected {
+        assert!(
+            !calls.iter().any(|c| c == id),
+            "unexpected {id}, got {calls:?}"
+        );
+    }
+    units
+}
+
+#[test]
+fn calls_inherent_method_records_impl_type() {
+    // The method ids must match the ids the methods' own units get.
+    let source = r#"
+pub struct Counter;
+impl Counter {
+    pub fn new() -> Self { Counter }
+    pub fn bump(&self) {}
+}
+pub fn caller() {
+    let c = Counter::new();
+    c.bump();
+}
+"#;
+    let methods = ["test_crate::Counter::new", "test_crate::Counter::bump"];
+    let units = assert_caller_calls(source, &methods, &[]);
+    for id in methods {
+        assert!(units.contains_key(id), "{id} should be a unit id");
+    }
+}
+
+#[test]
+fn calls_inside_macro_arguments() {
+    assert_caller_calls(
+        r#"
+macro_rules! twice { ($e:expr) => { ($e, $e) }; }
+pub fn helper() -> u32 { 1 }
+pub fn caller() -> (u32, u32) {
+    twice!(helper())
+}
+"#,
+        &["test_crate::helper"],
+        &[],
+    );
+}
+
+#[test]
+fn calls_inside_unexpanded_std_macros() {
+    assert_caller_calls(
+        r#"
+pub fn helper() -> u32 { 1 }
+pub fn render() -> u32 { 2 }
+pub fn fill() -> u32 { 3 }
+pub fn caller() {
+    println!("{} {}", helper(), format!("{}", render()));
+    let _v = vec![fill(); 2];
+}
+"#,
+        &["test_crate::helper", "test_crate::render", "test_crate::fill"],
+        &[],
+    );
+}
+
+#[test]
+fn calls_function_used_as_value() {
+    // Only functions count when not in callee position.
+    assert_caller_calls(
+        r#"
+pub struct Point;
+pub const LIMIT: u32 = 3;
+pub fn handler() {}
+pub fn caller() -> [(u32, fn()); 1] {
+    let _p = Point;
+    [(LIMIT, handler)]
+}
+"#,
+        &["test_crate::handler"],
+        &["test_crate::Point", "test_crate::LIMIT"],
+    );
+}
+
 #[test]
 fn calls_no_calls() {
     let units = extract(

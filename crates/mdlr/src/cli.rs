@@ -45,6 +45,17 @@ pub enum Command {
         #[arg(long = "cov", value_name = "PATH")]
         cov: Vec<PathBuf>,
     },
+    /// Trace callers of changed units up to their entry points
+    Impact {
+        /// Symbol ID, file, or directory to trace instead of the diff
+        target: Option<String>,
+        /// Output format
+        #[arg(long, default_value = "text")]
+        format: OutputFormat,
+        /// Suppress progress display
+        #[arg(short = 'q', long)]
+        quiet: bool,
+    },
     /// List supported metrics with descriptions
     Metrics {
         #[command(subcommand)]

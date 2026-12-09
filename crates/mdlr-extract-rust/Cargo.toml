@@ -15,6 +15,7 @@ ra_ap_load-cargo = { workspace = true }
 ra_ap_ide_db = { workspace = true }
 ra_ap_vfs = { workspace = true }
 ra_ap_project_model = { workspace = true }
+ra_ap_paths = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

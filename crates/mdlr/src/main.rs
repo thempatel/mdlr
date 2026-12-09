@@ -12,6 +12,7 @@ mod display_scope;
 mod extraction;
 mod git_diff;
 mod ignore_commands;
+mod impact;
 mod json_output;
 mod metrics_commands;
 mod metrics_rows;
@@ -81,6 +82,9 @@ fn main() -> Result<()> {
             cov,
             root,
         }),
+        Command::Impact { target, format, quiet } => {
+            impact::handle_impact(target, format, quiet, root.as_deref())
+        }
         Command::Metrics { command } => {
             metrics_commands::handle_metrics(command, root.as_deref())
         }

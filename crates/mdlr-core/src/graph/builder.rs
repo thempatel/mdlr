@@ -1,5 +1,6 @@
 use crate::graph::{Edge, EdgeKind, Graph, Unit};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 /// Build a dependency graph from a collection of units.
 ///
@@ -17,10 +18,24 @@ pub fn build_with_progress(
     let mut graph = Graph::new();
 
     let unit_ids: HashSet<_> = units.iter().map(|u| u.id.clone()).collect();
-    let name_to_ids = build_name_index(&units);
+    // One name index per language: matching by name across languages links
+    // unrelated code, e.g. Python's `json.load(...)` to a Rust `fn load`.
+    let mut units_by_language: HashMap<&str, Vec<&Unit>> = HashMap::new();
+    for unit in &units {
+        units_by_language
+            .entry(language_of(&unit.file))
+            .or_default()
+            .push(unit);
+    }
+    let name_indexes: HashMap<&str, HashMap<String, Vec<String>>> =
+        units_by_language
+            .into_iter()
+            .map(|(language, units)| (language, build_name_index(units)))
+            .collect();
 
     for (i, unit) in units.iter().enumerate() {
-        resolve_unit_calls(&mut graph, unit, &unit_ids, &name_to_ids);
+        let name_to_ids = &name_indexes[language_of(&unit.file)];
+        resolve_unit_calls(&mut graph, unit, &unit_ids, name_to_ids);
         on_progress(i);
     }
 
@@ -38,7 +53,9 @@ pub fn build_with_progress(
 /// 2. Short name: "function_name" -> full ID (may have conflicts)
 /// 3. With type: "Foo::method" -> full ID
 /// 4. Module path: "module::function" -> full ID
-fn build_name_index(units: &[Unit]) -> HashMap<String, Vec<String>> {
+fn build_name_index<'a>(
+    units: impl IntoIterator<Item = &'a Unit>,
+) -> HashMap<String, Vec<String>> {
     let mut name_to_ids: HashMap<String, Vec<String>> = HashMap::new();
 
     for unit in units {
@@ -65,6 +82,18 @@ fn build_name_index(units: &[Unit]) -> HashMap<String, Vec<String>> {
     }
 
     name_to_ids
+}
+
+/// The language a unit is written in, from its file's extension. Each
+/// extractor handles one of these extension sets.
+fn language_of(file: &Path) -> &'static str {
+    match file.extension().and_then(|ext| ext.to_str()).unwrap_or("") {
+        "rs" => "rust",
+        "ts" | "tsx" | "js" | "jsx" => "typescript",
+        "py" | "pyi" => "python",
+        "go" => "go",
+        _ => "other",
+    }
 }
 
 /// Index methods by method name and Type::method form.
@@ -315,6 +344,21 @@ mod tests {
         assert_eq!(graph.edges.len(), 1);
         assert_eq!(graph.edges[0].from, "test::foo");
         assert_eq!(graph.edges[0].to, "test::bar");
+    }
+
+    #[test]
+    fn test_build_matches_names_only_within_a_language() {
+        let mut python_caller =
+            make_unit("scripts.collect::main", vec!["json.load", "helper"]);
+        python_caller.file = PathBuf::from("scripts/collect.py");
+        let mut python_helper = make_unit("scripts.collect::helper", vec![]);
+        python_helper.file = PathBuf::from("scripts/collect.py");
+        let rust_load = make_unit("my_crate::workspace::load", vec![]);
+
+        let graph = build(vec![python_caller, python_helper, rust_load]);
+        let targets: Vec<&str> =
+            graph.edges.iter().map(|e| e.to.as_str()).collect();
+        assert_eq!(targets, vec!["scripts.collect::helper"]);
     }
 
     #[test]

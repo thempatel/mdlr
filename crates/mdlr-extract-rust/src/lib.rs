@@ -8,14 +8,11 @@ mod test_crate;
 mod tokenizer;
 mod visitor;
 mod walk;
+mod workspace;
 
 use anyhow::{Context, Result};
 use mdlr_core::{cache_file_path, FileCacheEntry};
 use ra_ap_hir::{attach_db, Crate, Semantics};
-use ra_ap_load_cargo::{
-    load_workspace_at, LoadCargoConfig, ProcMacroServerChoice,
-};
-use ra_ap_project_model::CargoConfig;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -43,21 +40,7 @@ pub fn extract(
         .parent()
         .context("manifest path has no parent directory")?;
 
-    let cargo_config =
-        CargoConfig { sysroot: None, no_deps: true, ..CargoConfig::default() };
-    let load_config = LoadCargoConfig {
-        load_out_dirs_from_check: false,
-        with_proc_macro_server: ProcMacroServerChoice::None,
-        prefill_caches: false,
-    };
-
-    let (db, vfs, _proc_macro) = load_workspace_at(
-        workspace_dir,
-        &cargo_config,
-        &load_config,
-        &|_msg| {},
-    )
-    .context("Failed to load workspace")?;
+    let (db, vfs) = workspace::load(workspace_dir)?;
 
     let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
 

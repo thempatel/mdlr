@@ -89,6 +89,105 @@ mdlr check --cov frontend/coverage/lcov.info --cov backend/lcov.info
 
 ---
 
+### impact
+
+Trace the callers of changed units up to the units nothing calls, so a reviewer sees every area a change can reach.
+
+```bash
+mdlr impact [target] [--format <format>] [-q]
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `target` | - | Symbol ID, file, or directory to trace. Without it, traces the Changed Units of the diff (same scope rules as `check`) |
+| `--format` | `text` | Output format: `text` or `json` |
+| `-q, --quiet` | false | Suppress progress display |
+
+Without a target, `impact` uses the same diff scope as `check`: uncommitted changes on a dirty tree, the branch diff on a clean branch. On a clean main/master there is nothing to trace, so pass a target.
+
+Starting from the changed functions and methods, `impact` walks call edges from callee to caller until it reaches units with no callers in the graph. Each such unit is the **root** of one **area**. For each area the output gives:
+
+| Field | Description |
+|-------|-------------|
+| `root` | The unit with no callers: an entry point, or a unit called in a way the graph can't see |
+| `file` | The root's file |
+| `in_diff` | The root's file is part of the change. Areas with `in_diff: false` are listed first: they are the ones most likely to be unexpected |
+| `chain` | Shortest call chain from the root down to a changed unit |
+| `reaches` | Every changed unit this root reaches |
+
+`gaps` lists units whose callers or users the graph may be missing:
+
+| Reason | Meaning |
+|--------|---------|
+| method with no callers | The method is a root. It may be called through a trait or dynamic dispatch, so its real callers are not traced |
+| extraction was incomplete | The extractor could not fully analyze the unit, so its calls may be missing |
+| struct | The struct is in the change. Code that uses the type without calling its methods is not traced |
+| module | Top-level module code is not traced |
+
+`graph` holds the full affected subgraph: every reached unit with its `depth` (call hops from the nearest changed unit) and the call edges between them.
+
+Known limits: closures stored in data and dynamic calls in TS/Python are not in the graph. In Rust, a function used as a value (passed as an argument or stored in a table inside a function body) counts as a call; one stored in a top-level `const` or `static` does not. The extractor loads only the workspace's own crates, so std macros (`format!`, `println!`, `vec!`) can't be expanded: free functions called in their arguments are found, but method calls and `Type::f()` calls there are not. Code under `#[cfg(test)]` is not traced. Calls between crates of the workspace are resolved. Calls matched by name only match units in the same language.
+
+**Examples:**
+
+```bash
+# Trace the current diff
+mdlr impact
+
+# Trace one symbol, or every unit in a file
+mdlr impact "mdlr::check::CheckContext::new"
+mdlr impact src/check.rs
+
+# JSON for agents
+mdlr impact --format json
+```
+
+**Text output:**
+
+```
+scope: symbol mdlr::check::CheckContext::new
+
+1 changed unit(s) reach 1 area(s). Areas outside the diff are listed first.
+
+mdlr::main  [crates/mdlr/src/main.rs]
+  mdlr::main
+  → mdlr::check::handle_check
+  → mdlr::check::CheckContext::new
+```
+
+**JSON output** (`graph` shortened):
+
+```json
+{
+  "scope": "symbol mdlr::check::CheckContext::new",
+  "changed": ["mdlr::check::CheckContext::new"],
+  "areas": [
+    {
+      "root": "mdlr::main",
+      "file": "crates/mdlr/src/main.rs",
+      "in_diff": false,
+      "chain": ["mdlr::main", "mdlr::check::handle_check", "mdlr::check::CheckContext::new"],
+      "reaches": ["mdlr::check::CheckContext::new"]
+    }
+  ],
+  "gaps": [],
+  "graph": {
+    "nodes": [
+      {"id": "mdlr::check::CheckContext::new", "file": "crates/mdlr/src/check.rs", "depth": 0},
+      {"id": "mdlr::check::handle_check", "file": "crates/mdlr/src/check.rs", "depth": 1},
+      {"id": "mdlr::impact::handle_impact", "file": "crates/mdlr/src/impact.rs", "depth": 1},
+      {"id": "mdlr::main", "file": "crates/mdlr/src/main.rs", "depth": 2}
+    ],
+    "edges": [
+      {"from": "mdlr::check::handle_check", "to": "mdlr::check::CheckContext::new"},
+      {"from": "mdlr::impact::handle_impact", "to": "mdlr::check::CheckContext::new"}
+    ]
+  }
+}
+```
+
+---
+
 ### ls
 
 List symbols (units) in a file or directory.
