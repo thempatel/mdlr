@@ -46,7 +46,7 @@ mod tests {
     fn test_load_default_when_no_config() {
         let temp = TempDir::new().unwrap();
         let config = load_from_dir(temp.path()).unwrap();
-        assert_eq!(config.thresholds.dag_density.excellent, 0.5);
+        assert_eq!(config.thresholds.cognitive.excellent, 5.0);
     }
 
     #[test]
@@ -56,18 +56,18 @@ mod tests {
             temp.path(),
             r#"
 thresholds:
-  dag_density:
-    excellent: 0.3
-    good: 0.8
-    fair: 1.2
-    poor: 1.8
+  cognitive:
+    excellent: 3
+    good: 8
+    fair: 12
+    poor: 18
 "#,
         );
 
         let config = load_from_dir(temp.path()).unwrap();
-        assert_eq!(config.thresholds.dag_density.excellent, 0.3);
+        assert_eq!(config.thresholds.cognitive.excellent, 3.0);
         // Defaults still work for unspecified fields
-        assert_eq!(config.thresholds.fan_in_max.excellent, 3.0);
+        assert_eq!(config.thresholds.function_size.high.excellent, 20.0);
     }
 
     #[test]
@@ -77,15 +77,100 @@ thresholds:
             temp.path(),
             r#"
 disabled_metrics:
-  - lcom
-  - duplication_pct
+  - cognitive
+  - uncov_branches
 "#,
         );
 
         let config = load_from_dir(temp.path()).unwrap();
-        assert!(config.is_disabled("lcom"));
-        assert!(config.is_disabled("duplication_pct"));
-        assert!(!config.is_disabled("cyclomatic"));
+        assert!(config.is_disabled("cognitive"));
+        assert!(config.is_disabled("uncov_branches"));
+        assert!(!config.is_disabled("function_size"));
+    }
+
+    #[test]
+    fn test_load_ignores_unknown_metric_keys() {
+        // Configs may name metrics this build does not compute, in
+        // `thresholds`, in `disabled_metrics`, and as their own sections
+        // (`cpd`, `display`, `hub`, `inlined`); they load and are ignored.
+        let temp = TempDir::new().unwrap();
+        write_config(
+            temp.path(),
+            r#"
+thresholds:
+  lcom:
+    excellent: 2
+    good: 3
+    fair: 4
+    poor: 5
+  duplication_pct:
+    excellent: 3
+    good: 5
+    fair: 10
+    poor: 20
+  cyclomatic:
+    excellent: 4
+    good: 8
+    fair: 16
+    poor: 24
+  params: { excellent: 3, good: 5, fair: 7, poor: 10 }
+  max_scope: { excellent: 15, good: 30, fair: 50, poor: 100 }
+  fan_in_max: { excellent: 3, good: 5, fair: 10, poor: 15 }
+  fan_in_mean: { excellent: 0.5, good: 1, fair: 2, poor: 3 }
+  fan_out_max: { excellent: 3, good: 5, fair: 8, poor: 12 }
+  fan_out_mean: { excellent: 0.5, good: 1, fair: 2, poor: 3 }
+  dag_density: { excellent: 0.5, good: 1, fair: 1.5, poor: 2 }
+  methods_per_struct: { excellent: 5, good: 10, fair: 15, poor: 25 }
+  file_loc: { excellent: 200, good: 400, fair: 600, poor: 1000 }
+  inlined_size: { excellent: 20, good: 50, fair: 100, poor: 200 }
+  cognitive:
+    excellent: 4
+    good: 8
+    fair: 12
+    poor: 20
+cpd:
+  min_tokens: 75
+display:
+  mode: label
+hub:
+  min_fan_in: 10
+  min_fan_out: 3
+inlined:
+  min_exclusive_fanout: 3
+disabled_metrics:
+  - lcom
+  - duplication_pct
+  - cyclomatic
+  - fan_out
+  - params
+  - max_scope
+  - fan_in
+  - methods_per_struct
+  - file_loc
+  - dag_density
+  - inlined_size
+"#,
+        );
+
+        let config = load_from_dir(temp.path()).unwrap();
+        assert_eq!(config.thresholds.cognitive.excellent, 4.0);
+        for name in [
+            "lcom",
+            "duplication_pct",
+            "cyclomatic",
+            "params",
+            "max_scope",
+            "fan_in",
+            "fan_out",
+            "dag_density",
+            "methods_per_struct",
+            "file_loc",
+            "inlined_size",
+        ] {
+            assert!(config.thresholds.get(name).is_none(), "{name}");
+        }
+        assert!(!config.is_disabled("cognitive"));
+        assert!(!config.is_disabled("function_size"));
     }
 
     #[test]
@@ -95,11 +180,11 @@ disabled_metrics:
             temp.path(),
             r#"
 thresholds:
-  dag_density:
-    excellent: 0.25
-    good: 0.5
-    fair: 0.75
-    poor: 1.0
+  cognitive:
+    excellent: 2
+    good: 4
+    fair: 6
+    poor: 8
 "#,
         );
 
@@ -108,6 +193,6 @@ thresholds:
 
         // Should return default because child_dir has no .mdlr/config.yaml
         let config = load_from_dir(&child_dir).unwrap();
-        assert_eq!(config.thresholds.dag_density.excellent, 0.5); // default
+        assert_eq!(config.thresholds.cognitive.excellent, 5.0); // default
     }
 }

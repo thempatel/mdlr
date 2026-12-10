@@ -246,8 +246,8 @@ fn resolve_method_call(
 /// sibling crate: `mdlr_extract_ts::visitor::make_span` (a method whose real id
 /// is `…::UnitExtractor::make_span`, so it misses exact match) strips to
 /// `visitor::make_span`, which uniquely matches *mdlr_extract_rust*'s free
-/// function — inflating that unit's `fan_in` with foreign callers. Requiring the
-/// candidate to share the caller's crate prevents the cross-crate leak.
+/// function — inflating that unit's caller count with foreign callers. Requiring
+/// the candidate to share the caller's crate prevents the cross-crate leak.
 fn resolve_path_call(
     call: &str,
     caller_crate: &str,
@@ -274,8 +274,9 @@ fn crate_of(id: &str) -> &str {
 
 /// Pick the best candidate from a list, preferring same-file, then same-crate
 /// matches. Without the same-crate step, a short name shared across the sibling
-/// extractor crates (e.g. `make_span`, `count_params`) resolves to an arbitrary
-/// crate's unit, inflating that unit's `fan_in` with foreign callers.
+/// extractor crates (e.g. `make_span`, `extract_param_names`) resolves to an
+/// arbitrary crate's unit, inflating that unit's caller count with foreign
+/// callers.
 fn pick_best_candidate(
     candidates: &[String],
     caller_file: &str,
@@ -325,9 +326,6 @@ mod tests {
             writes: vec![],
             calls: calls.into_iter().map(String::from).collect(),
             tags: vec![],
-            params: 0,
-            branches: 0,
-            max_scope_lines: 0,
             parent: None,
             cognitive_complexity: 0,
             partial: false,
@@ -373,7 +371,7 @@ mod tests {
         // `crate_b` calls its own `visitor::make_span` (a method, so the exact
         // id misses); stripping the crate prefix yields `visitor::make_span`,
         // which only matches crate_a's free function. That cross-crate match
-        // must NOT create an edge (it would inflate crate_a's fan_in).
+        // must NOT create an edge (it would inflate crate_a's caller count).
         let units = vec![
             make_unit("crate_b::caller", vec!["crate_b::visitor::make_span"]),
             make_unit("crate_a::visitor::make_span", vec![]),
@@ -389,7 +387,7 @@ mod tests {
     fn test_short_name_resolves_to_callers_own_crate() {
         // `make_span` exists in two sibling crates; a bare-name call must
         // resolve to the caller's own crate, not an arbitrary one (otherwise
-        // the other crate's make_span gets foreign fan_in).
+        // the other crate's make_span gets foreign callers).
         let units = vec![
             make_unit("crate_a::calls::extract", vec!["make_span"]),
             make_unit("crate_a::visitor::make_span", vec![]),

@@ -9,12 +9,10 @@ use ra_ap_vfs::Vfs;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::branches;
 use crate::calls;
 use crate::cognitive;
 use crate::field_access;
 use crate::path_util;
-use crate::scopes;
 
 /// A simple line index for mapping byte offsets to 1-based line/col positions.
 struct LineIndex {
@@ -53,7 +51,6 @@ fn make_span(line_index: &LineIndex, range: TextRange) -> Span {
 /// Per-file context to avoid redundant parsing and line index computation.
 struct FileContext {
     source_key: String,
-    file_text: String,
     line_index: LineIndex,
 }
 
@@ -66,7 +63,7 @@ impl FileContext {
         let source_key = resolve_source_key(vfs, file_id, cwd)?;
         let file_text = get_file_text(vfs, file_id);
         let line_index = LineIndex::new(&file_text);
-        Some(Self { source_key, file_text, line_index })
+        Some(Self { source_key, line_index })
     }
 }
 
@@ -174,10 +171,7 @@ fn extract_function(
     let span = make_span(&fctx.line_index, fn_range);
     let kind = if is_method { UnitKind::Method } else { UnitKind::Function };
 
-    let params = count_params(&ast_fn, is_method);
-    let branch_count = branches::count_branches(&body);
     let cognitive_complexity = cognitive::compute_cognitive_complexity(&body);
-    let max_scope = scopes::max_scope_lines(&body, &fctx.file_text);
 
     // For call resolution, we need AST nodes that are registered with Semantics.
     // sema.parse() gives us a tree that Semantics can look up; HasSource gives
@@ -199,9 +193,6 @@ fn extract_function(
         writes,
         calls: call_targets,
         tags: vec![],
-        params,
-        branches: branch_count,
-        max_scope_lines: max_scope,
         parent: parent_id,
         cognitive_complexity,
         partial: calls_partial,
@@ -274,9 +265,6 @@ fn extract_struct(
         writes: vec![],
         calls: vec![],
         tags: vec![],
-        params: 0,
-        branches: 0,
-        max_scope_lines: 0,
         parent: None,
         cognitive_complexity: 0,
         partial: false,
@@ -398,26 +386,4 @@ fn extract_param_names(func: &ast::Fn) -> Vec<String> {
             }
         })
         .collect()
-}
-
-/// Count parameters for a function, excluding self for methods.
-fn count_params(func: &ast::Fn, is_method: bool) -> usize {
-    let param_list = match func.param_list() {
-        Some(p) => p,
-        None => return 0,
-    };
-
-    let mut count = param_list.params().count();
-
-    // If this is a method and has a self param, don't count it
-    if is_method && param_list.self_param().is_some() {
-        // self param is separate from params() iterator, so count is already correct
-    } else if !is_method {
-        // For standalone functions, also count self_param if present (unusual but possible)
-        if param_list.self_param().is_some() {
-            count += 1;
-        }
-    }
-
-    count
 }

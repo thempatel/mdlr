@@ -3,11 +3,9 @@ use ruff_python_ast::{self as ast, Stmt};
 use ruff_text_size::Ranged;
 use std::path::PathBuf;
 
-use crate::branches;
 use crate::calls;
 use crate::cognitive;
 use crate::field_access;
-use crate::scopes;
 
 /// Extract all units from a parsed Python module.
 pub fn extract_units(
@@ -21,7 +19,6 @@ pub fn extract_units(
         module_path,
         rel_path: rel_path.to_string(),
         line_index: &line_index,
-        source,
         units: Vec::new(),
         scope_stack: Vec::new(),
         class_depth: 0,
@@ -37,11 +34,6 @@ pub(crate) struct LineIndex {
 }
 
 impl LineIndex {
-    #[cfg(test)]
-    pub(crate) fn new_from_source(source: &str) -> Self {
-        Self::new(source)
-    }
-
     fn new(source: &str) -> Self {
         let mut line_starts = vec![0];
         for (i, b) in source.bytes().enumerate() {
@@ -80,7 +72,6 @@ struct UnitExtractor<'a> {
     module_path: String,
     rel_path: String,
     line_index: &'a LineIndex,
-    source: &'a str,
     units: Vec<Unit>,
     /// Stack of enclosing named scopes for building compound IDs.
     scope_stack: Vec<String>,
@@ -119,27 +110,6 @@ impl<'a> UnitExtractor<'a> {
         Span { start_line, start_col, end_line, end_col }
     }
 
-    /// Count function parameters, excluding `self` and `cls`.
-    fn count_params(params: &ast::Parameters) -> usize {
-        let all_params = params
-            .posonlyargs
-            .iter()
-            .chain(params.args.iter())
-            .chain(params.kwonlyargs.iter());
-
-        let count = all_params
-            .filter(|p| {
-                let name = p.parameter.name.as_str();
-                name != "self" && name != "cls"
-            })
-            .count();
-
-        // Count *args and **kwargs
-        let extra =
-            params.vararg.is_some() as usize + params.kwarg.is_some() as usize;
-        count + extra
-    }
-
     /// Check if a method's first parameter is `self` (instance method).
     fn is_instance_method(params: &ast::Parameters) -> bool {
         params
@@ -157,18 +127,11 @@ impl<'a> UnitExtractor<'a> {
         let kind =
             if in_class { UnitKind::Method } else { UnitKind::Function };
 
-        let params = Self::count_params(&func.parameters);
         let parent = self.parent_id();
         let span = self.make_span(func.range());
 
-        let branch_count = branches::count_branches_body(&func.body);
         let cognitive_complexity =
             cognitive::compute_cognitive_body(&func.body);
-        let max_scope = scopes::max_scope_lines_body(
-            &func.body,
-            self.source,
-            self.line_index,
-        );
         let call_targets = calls::extract_calls_body(&func.body);
         let (reads, writes) =
             if in_class && Self::is_instance_method(&func.parameters) {
@@ -186,9 +149,6 @@ impl<'a> UnitExtractor<'a> {
             writes,
             calls: call_targets,
             tags: vec![],
-            params,
-            branches: branch_count,
-            max_scope_lines: max_scope,
             parent,
             cognitive_complexity,
             partial: false,
@@ -214,9 +174,6 @@ impl<'a> UnitExtractor<'a> {
             writes: vec![],
             calls: vec![],
             tags: vec![],
-            params: 0,
-            branches: 0,
-            max_scope_lines: 0,
             parent: self.parent_id(),
             cognitive_complexity: 0,
             partial: false,
@@ -268,7 +225,6 @@ mod tests {
         assert_eq!(units.len(), 1);
         assert_eq!(units[0].id, "test::foo");
         assert_eq!(units[0].kind, UnitKind::Function);
-        assert_eq!(units[0].params, 2);
     }
 
     #[test]
@@ -288,7 +244,6 @@ class Foo:
         assert_eq!(units[0].kind, UnitKind::Struct);
         assert_eq!(units[1].id, "mymod.core::Foo.bar");
         assert_eq!(units[1].kind, UnitKind::Method);
-        assert_eq!(units[1].params, 1); // self excluded
         assert_eq!(units[1].parent.as_deref(), Some("mymod.core::Foo"));
         assert_eq!(units[2].id, "mymod.core::Foo.baz");
     }

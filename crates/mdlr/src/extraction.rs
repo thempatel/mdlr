@@ -242,16 +242,11 @@ pub fn extract_py(store: &CacheStore, generation_id: u64) -> Result<bool> {
     Ok(success)
 }
 
-/// Load both cache kinds (FileCacheEntry JSON + .tokens binaries) from a
-/// cache directory.
-pub fn load_cache_dir(
-    dir: &Path,
-) -> Result<(Vec<FileCacheEntry>, Vec<mdlr_cpd::FileTokens>)> {
+/// Load every FileCacheEntry JSON file from a cache directory.
+pub fn load_cache_dir(dir: &Path) -> Result<Vec<FileCacheEntry>> {
     let mut entries = Vec::new();
     load_entries_from_dir(dir, &mut entries)?;
-    let mut tokens = Vec::new();
-    load_tokens_from_dir(dir, &mut tokens)?;
-    Ok((entries, tokens))
+    Ok(entries)
 }
 
 /// Recursively load FileCacheEntry JSON files from a directory.
@@ -278,39 +273,6 @@ pub fn load_entries_from_dir(
                     format!("Failed to parse {}", path.display())
                 })?;
             entries.push(entry);
-        }
-    }
-    Ok(())
-}
-
-/// Recursively load .tokens binary files from a directory.
-#[tracing::instrument(name = "load_tokens", skip_all)]
-pub fn load_tokens_from_dir(
-    dir: &Path,
-    tokens: &mut Vec<mdlr_cpd::FileTokens>,
-) -> Result<()> {
-    if !dir.exists() {
-        return Ok(());
-    }
-    for item in std::fs::read_dir(dir)? {
-        let item = item?;
-        let path = item.path();
-        if path.is_dir() {
-            load_tokens_from_dir(&path, tokens)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("tokens") {
-            let data = std::fs::read(&path).with_context(|| {
-                format!("Failed to read {}", path.display())
-            })?;
-            match mdlr_cpd::binary::deserialize(&data) {
-                Ok(file_tokens) => tokens.push(file_tokens),
-                Err(e) => {
-                    eprintln!(
-                        "Warning: Failed to parse token cache {}: {}",
-                        path.display(),
-                        e
-                    );
-                }
-            }
         }
     }
     Ok(())

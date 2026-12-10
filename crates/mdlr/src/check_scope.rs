@@ -110,8 +110,8 @@ pub(crate) fn parse_check_filter(
 
 /// Check if a file path passes the filter.
 /// When `folder` is set, also requires the file to be inside that directory.
-/// Diff mode never load-filters: all units stay in the graph so metric values
-/// (fan_in in particular) are accurate, and scoping happens at display time.
+/// Diff mode never load-filters: all units stay in the graph so caller counts
+/// are accurate, and scoping happens at display time.
 pub(crate) fn passes_path_filter(
     file_path: &Path,
     filter: &CheckFilter,
@@ -143,16 +143,9 @@ pub(crate) fn load_filtered_units(
     filter: &CheckFilter,
     folder: Option<&Path>,
     generation_id: u64,
-) -> Result<(
-    Vec<crate::cache::FileCacheEntry>,
-    Vec<Unit>,
-    Vec<mdlr_cpd::FileTokens>,
-    Option<DisplayScope>,
-)> {
-    let (all_entries, mut all_tokens) = load_cache_dir(&store.cache_dir())?;
-
-    // Filter stale token caches
-    all_tokens.retain(|t| t.cached_at >= generation_id);
+) -> Result<(Vec<crate::cache::FileCacheEntry>, Vec<Unit>, Option<DisplayScope>)>
+{
+    let all_entries = load_cache_dir(&store.cache_dir())?;
 
     let mut entries = Vec::new();
     let mut units = Vec::new();
@@ -181,7 +174,7 @@ pub(crate) fn load_filtered_units(
         entries.push(entry);
     }
 
-    Ok((entries, units, all_tokens, scope))
+    Ok((entries, units, scope))
 }
 
 /// The canonical form of `path`, if it passes the optional folder
@@ -203,8 +196,7 @@ pub(crate) fn collect_changed_units(
     let Some(span) = spec.files.get(canonical_path) else { return };
 
     scope.touched_files += 1;
-    // `file_loc` keys rows by the unit's `file` string; record the entry's
-    // source path too in case the entry has no units.
+    // Record the entry's source path too in case the entry has no units.
     scope.files.insert(entry.source_path.to_string_lossy().to_string());
     for unit in &entry.units {
         scope.files.insert(unit.file.to_string_lossy().to_string());
@@ -216,8 +208,8 @@ pub(crate) fn collect_changed_units(
 }
 
 /// Close over parent pointers: a changed method puts its struct in scope
-/// (its lcom/methods_per_struct genuinely changed) even though the struct's
-/// span — just the field block in Rust — doesn't contain the changed lines.
+/// even though the struct's span — just the field block in Rust — doesn't
+/// contain the changed lines.
 fn add_parent_closure(scope: &mut DisplayScope, units: &[Unit]) {
     loop {
         let mut added = false;

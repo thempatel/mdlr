@@ -5,7 +5,7 @@ import (
 )
 
 // extractFieldAccess extracts receiver field reads and writes from a method body.
-// All receiver field accesses are normalized to "self.field" for LCOM computation.
+// All receiver field accesses are normalized to "self.field".
 // Closures are folded into the parent.
 func extractFieldAccess(body *ast.BlockStmt, recvName string) (reads []string, writes []string) {
 	readSet := make(map[string]bool)
