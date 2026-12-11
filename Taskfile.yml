@@ -17,11 +17,6 @@ tasks:
     cmds:
       - cargo build {{if eq .MODE "release"}}--release{{end}} {{if eq .QUIET "true"}}2>/dev/null{{end}}
 
-  build-go:
-    dir: tools/mdlr-extract-go
-    cmds:
-      - go build -o ../../bin/mdlr-extract-go .
-
   link:
     vars:
       QUIET: '{{.QUIET | default "false"}}'
@@ -29,7 +24,6 @@ tasks:
       - task: build
         vars:
           QUIET: "{{.QUIET}}"
-      - task: build-go
     dir: bin
     cmds:
       - ln -sf ../target/debug/mdlr .
@@ -45,7 +39,6 @@ tasks:
     dir: "{{.ROOT_DIR}}"
     cmds:
       - cargo install --path crates/mdlr --root $HOME/.local
-      - cd tools/mdlr-extract-go && go build -o $HOME/.local/bin/mdlr-extract-go .
 
   release:
     desc: Cut a release with GoReleaser (publishes the GitHub Release + pushes the cask).

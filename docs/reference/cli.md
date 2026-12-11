@@ -38,7 +38,7 @@ A unit is in scope when any changed line falls within its span — parents inclu
 
 Diff mode only filters what is *displayed*: metrics are always computed over the full project graph, so the caller count behind `function_size`'s low side includes callers everywhere. Use `-A` to force analyzing (and displaying) everything. Use `-f` to scope metrics to a specific directory — this works in both diff and all modes.
 
-Running `check` extracts all files and writes results to the cache.
+Running `check` parses every source file from scratch; nothing is cached.
 
 **Examples:**
 
@@ -57,13 +57,13 @@ mdlr check ./src/metrics
 mdlr check ./src/main.rs
 
 # Analyze a specific function
-mdlr check "src/main.rs::handle_check"
+mdlr check "mdlr::check::handle_check"
 
-# Analyze a method in an impl block
-mdlr check "src/cache/store.rs::impl CacheStore::load_entry"
+# Analyze a method
+mdlr check "mdlr::project::Project::extract"
 
-# Analyze an impl block
-mdlr check "src/cache/store.rs::impl CacheStore"
+# Analyze a struct
+mdlr check "mdlr::project::Project"
 
 # Scope to a directory (all mode)
 mdlr check -A -f src/metrics

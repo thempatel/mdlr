@@ -6,12 +6,11 @@ use anyhow::{Result, bail};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::cache::CacheStore;
 use crate::display_scope::DisplayScope;
-use crate::extraction::load_cache_dir;
 use crate::git_diff::{ChangedFiles, WorkingState};
 use crate::path_scope::PathScope;
 use mdlr_core::Unit;
+use mdlr_extract::FileUnits;
 
 /// Represents what type of filter was specified
 pub(crate) enum CheckFilter {
@@ -138,16 +137,14 @@ pub(crate) fn passes_path_filter(
     }
 }
 
-pub(crate) fn load_filtered_units(
-    store: &CacheStore,
+/// The units `filter` and `folder` keep, out of every parsed file. In diff
+/// mode all units are kept and the returned scope holds the Changed Units.
+pub(crate) fn select_units(
+    files: Vec<FileUnits>,
+    root: &Path,
     filter: &CheckFilter,
     folder: Option<&Path>,
-    generation_id: u64,
-) -> Result<(Vec<crate::cache::FileCacheEntry>, Vec<Unit>, Option<DisplayScope>)>
-{
-    let all_entries = load_cache_dir(&store.cache_dir())?;
-
-    let mut entries = Vec::new();
+) -> (Vec<Unit>, Option<DisplayScope>) {
     let mut units = Vec::new();
     let mut scope: Option<DisplayScope> = match filter {
         CheckFilter::Diff(_) => Some(DisplayScope {
@@ -158,23 +155,19 @@ pub(crate) fn load_filtered_units(
         _ => None,
     };
 
-    for entry in all_entries {
-        if entry.cached_at < generation_id {
-            continue; // stale entry from a previous extraction
-        }
-        let file_path = store.root().join(&entry.source_path);
-        if passes_path_filter(&file_path, filter, folder) {
-            units.extend(entry.units.clone());
-        }
+    for file in files {
+        let file_path = root.join(&file.path);
         if let (CheckFilter::Diff(spec), Some(scope)) = (filter, &mut scope)
             && let Some(canonical) = canonical_in_folder(&file_path, folder)
         {
-            collect_changed_units(spec, &entry, &canonical, scope);
+            collect_changed_units(spec, &file, &canonical, scope);
         }
-        entries.push(entry);
+        if passes_path_filter(&file_path, filter, folder) {
+            units.extend(file.units);
+        }
     }
 
-    Ok((entries, units, scope))
+    (units, scope)
 }
 
 /// The canonical form of `path`, if it passes the optional folder
@@ -184,27 +177,27 @@ fn canonical_in_folder(path: &Path, folder: Option<&Path>) -> Option<PathBuf> {
     folder.is_none_or(|f| canonical.starts_with(f)).then_some(canonical)
 }
 
-/// Add `entry`'s Changed Units (span overlapping a changed line) and touched
+/// Add `file`'s Changed Units (span overlapping a changed line) and touched
 /// file to the display scope. A unit is in scope if *any* changed line falls
 /// in its span — all overlapping units count, parents included.
 pub(crate) fn collect_changed_units(
     spec: &DiffSpec,
-    entry: &crate::cache::FileCacheEntry,
+    file: &FileUnits,
     canonical_path: &Path,
     scope: &mut DisplayScope,
 ) {
     let Some(span) = spec.files.get(canonical_path) else { return };
 
     scope.touched_files += 1;
-    // Record the entry's source path too in case the entry has no units.
-    scope.files.insert(entry.source_path.to_string_lossy().to_string());
-    for unit in &entry.units {
+    // Record the file's path too in case it has no units.
+    scope.files.insert(file.path.to_string_lossy().to_string());
+    for unit in &file.units {
         scope.files.insert(unit.file.to_string_lossy().to_string());
         if span.overlaps(unit.span.start_line, unit.span.end_line) {
             scope.unit_ids.insert(unit.id.clone());
         }
     }
-    add_parent_closure(scope, &entry.units);
+    add_parent_closure(scope, &file.units);
 }
 
 /// Close over parent pointers: a changed method puts its struct in scope

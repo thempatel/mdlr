@@ -1,4 +1,4 @@
-use crate::graph::{Edge, EdgeKind, Graph, Unit};
+use crate::graph::{Edge, Graph, Unit};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -147,7 +147,6 @@ fn resolve_unit_calls(
                 graph.add_edge(Edge {
                     from: unit.id.clone(),
                     to: call.clone(),
-                    kind: EdgeKind::Calls,
                 });
             }
             continue;
@@ -165,11 +164,7 @@ fn resolve_unit_calls(
         if let Some(target_id) = resolved {
             // Don't create self-loops
             if target_id != unit.id {
-                graph.add_edge(Edge {
-                    from: unit.id.clone(),
-                    to: target_id,
-                    kind: EdgeKind::Calls,
-                });
+                graph.add_edge(Edge { from: unit.id.clone(), to: target_id });
             }
         }
     }
@@ -243,11 +238,11 @@ fn resolve_method_call(
 /// caller's own crate.
 ///
 /// Stripping the call's crate prefix can otherwise match a same-named unit in a
-/// sibling crate: `mdlr_extract_ts::visitor::make_span` (a method whose real id
-/// is `…::UnitExtractor::make_span`, so it misses exact match) strips to
-/// `visitor::make_span`, which uniquely matches *mdlr_extract_rust*'s free
-/// function — inflating that unit's caller count with foreign callers. Requiring
-/// the candidate to share the caller's crate prevents the cross-crate leak.
+/// sibling crate: `a::visitor::make_span` (a method whose real id is
+/// `a::visitor::Extractor::make_span`, so it misses exact match) strips to
+/// `visitor::make_span`, which may uniquely match crate `b`'s free function —
+/// inflating that unit's caller count with foreign callers. Requiring the
+/// candidate to share the caller's crate prevents the cross-crate leak.
 fn resolve_path_call(
     call: &str,
     caller_crate: &str,
@@ -273,10 +268,9 @@ fn crate_of(id: &str) -> &str {
 }
 
 /// Pick the best candidate from a list, preferring same-file, then same-crate
-/// matches. Without the same-crate step, a short name shared across the sibling
-/// extractor crates (e.g. `make_span`, `extract_param_names`) resolves to an
-/// arbitrary crate's unit, inflating that unit's caller count with foreign
-/// callers.
+/// matches. Without the same-crate step, a short name shared by sibling crates
+/// (e.g. `make_span`) resolves to an arbitrary crate's unit, inflating that
+/// unit's caller count with foreign callers.
 fn pick_best_candidate(
     candidates: &[String],
     caller_file: &str,
@@ -322,10 +316,7 @@ mod tests {
                 end_line: 5,
                 end_col: 1,
             },
-            reads: vec![],
-            writes: vec![],
             calls: calls.into_iter().map(String::from).collect(),
-            tags: vec![],
             parent: None,
             cognitive_complexity: 0,
             partial: false,

@@ -169,7 +169,7 @@ fn new_area(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mdlr_core::{Edge, EdgeKind, Span, Unit};
+    use mdlr_core::{Edge, Span, Unit};
     use std::path::PathBuf;
 
     fn unit(id: &str, kind: UnitKind, file: &str) -> Unit {
@@ -183,10 +183,7 @@ mod tests {
                 end_line: 2,
                 end_col: 0,
             },
-            reads: vec![],
-            writes: vec![],
             calls: vec![],
-            tags: vec![],
             parent: None,
             cognitive_complexity: 0,
             partial: false,
@@ -198,11 +195,7 @@ mod tests {
             units,
             edges: calls
                 .iter()
-                .map(|(f, t)| Edge {
-                    from: f.to_string(),
-                    to: t.to_string(),
-                    kind: EdgeKind::Calls,
-                })
+                .map(|(f, t)| Edge { from: f.to_string(), to: t.to_string() })
                 .collect(),
         }
     }

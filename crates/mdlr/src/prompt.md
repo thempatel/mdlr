@@ -26,7 +26,7 @@ mdlr check -A -f src/metrics
 
 # Analyze a specific symbol by fully qualified crate name
 mdlr check "mdlr::handle_check"
-mdlr check "mdlr::cache::store::CacheStore"
+mdlr check "mdlr::project::Project"
 
 # Show more results per metric
 mdlr check -k 10
