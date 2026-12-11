@@ -126,7 +126,7 @@ Starting from the changed functions and methods, `impact` walks call edges from 
 
 `graph` holds the full affected subgraph: every reached unit with its `depth` (call hops from the nearest changed unit) and the call edges between them.
 
-Known limits: closures stored in data and dynamic calls in TS/Python are not in the graph. In Rust, a function used as a value (passed as an argument or stored in a table inside a function body) counts as a call; one stored in a top-level `const` or `static` does not. The extractor loads only the workspace's own crates, so std macros (`format!`, `println!`, `vec!`) can't be expanded: free functions called in their arguments are found, but method calls and `Type::f()` calls there are not. Code under `#[cfg(test)]` is not traced. Calls between crates of the workspace are resolved. Calls matched by name only match units in the same language.
+Known limits: mdlr reads syntax only, so calls that need type information or run through dynamic dispatch can be missing, and TypeScript and Python calls are matched by name. Code under `#[cfg(test)]` is not traced. Calls matched by name only match units in the same language. See [languages](languages.md) for what each language resolves.
 
 **Examples:**
 
