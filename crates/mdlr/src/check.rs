@@ -13,12 +13,11 @@ use crate::extraction::{
 use crate::find_project_root;
 use crate::progress::CheckProgress;
 use crate::timing;
-use mdlr_core::{Graph, Unit, UnitKind, build_with_progress as build_graph};
+use mdlr_core::{Graph, Unit, build_with_progress as build_graph};
 use mdlr_metrics::{
-    ComplexityMetrics, CoverageMetrics, FileLocMetrics, InlinedMetrics,
-    LcovData, StructMetrics, StructuralMetrics, compute_inlined,
-    compute_with_hub_thresholds as compute_structural,
+    ComplexityMetrics, CoverageMetrics, LcovData, caller_counts,
 };
+use std::collections::HashMap;
 
 pub(crate) use crate::check_scope::{CheckFilter, ScopeInfo};
 use crate::check_scope::{
@@ -28,12 +27,10 @@ use crate::check_scope::{
 /// Bundle of all computed metrics for a graph
 pub(crate) struct ComputedMetrics {
     pub(crate) graph: Graph,
-    pub(crate) structural: StructuralMetrics,
     pub(crate) complexity: ComplexityMetrics,
-    pub(crate) struct_metrics: StructMetrics,
-    pub(crate) file_loc: FileLocMetrics,
-    pub(crate) inlined: InlinedMetrics,
-    pub(crate) duplication: mdlr_cpd::DuplicationMetrics,
+    /// Incoming edges per unit id over the whole loaded graph. Not a reported
+    /// metric: `function_size`'s low side reads it.
+    pub(crate) caller_counts: HashMap<String, usize>,
     pub(crate) coverage: Option<CoverageMetrics>,
 }
 
@@ -154,7 +151,6 @@ fn compute_coverage(
 #[tracing::instrument(name = "compute_metrics", skip_all)]
 fn compute_all_metrics(
     units: Vec<Unit>,
-    all_tokens: &[mdlr_cpd::FileTokens],
     config: &config::Config,
     progress: &CheckProgress,
     cov_files: &[PathBuf],
@@ -167,71 +163,17 @@ fn compute_all_metrics(
     bar.finish();
 
     let total = graph.units.len() as u64;
-    let bar = progress.start_bar("Computing metrics", total * 5);
-    let structural = compute_structural(
-        &graph,
-        config.hub.min_fan_in,
-        config.hub.min_fan_out,
-        |i| bar.set_position(i as u64),
-    );
+    let bar = progress.start_bar("Computing metrics", total);
     let complexity = ComplexityMetrics::compute_with_progress(&graph, |i| {
-        bar.set_position(total + i as u64)
+        bar.set_position(i as u64)
     });
-    let struct_metrics = StructMetrics::compute_with_progress(&graph, |i| {
-        bar.set_position(total * 2 + i as u64)
-    });
-    let file_loc = FileLocMetrics::compute_with_progress(&graph, |i| {
-        bar.set_position(total * 3 + i as u64)
-    });
-    let inlined = compute_inlined(&graph);
-    bar.set_position(total * 5);
+    let caller_counts = caller_counts(&graph);
     bar.finish();
-
-    // CPD is the expensive pass; skip it entirely when duplication_pct is off.
-    let duplication = if config.is_disabled("duplication_pct") {
-        mdlr_cpd::DuplicationMetrics::default()
-    } else {
-        // Duplicated lines attribute to the innermost containing unit; whole-
-        // file Module units are excluded so they don't swallow orphan lines
-        // (duplicated imports/headers), which are dropped by design.
-        let unit_spans: Vec<mdlr_cpd::UnitSpan> = graph
-            .units
-            .iter()
-            .filter(|u| u.kind != UnitKind::Module)
-            .map(|u| mdlr_cpd::UnitSpan {
-                id: u.id.clone(),
-                file: u.file.clone(),
-                start_line: u.span.start_line as u32,
-                end_line: u.span.end_line as u32,
-            })
-            .collect();
-        let token_file_count = all_tokens.len() as u64;
-        let bar = progress.start_bar("Detecting duplicates", token_file_count);
-        let duplication = tracing::info_span!("cpd").in_scope(|| {
-            let clones = mdlr_cpd::find_clones_with_progress(
-                all_tokens,
-                config.cpd.min_tokens,
-                |i| bar.set_position(i as u64),
-            );
-            mdlr_cpd::compute_duplication(&clones, &unit_spans)
-        });
-        bar.finish();
-        duplication
-    };
 
     let coverage =
         compute_coverage(&graph, cov_files, repo_root, config, progress);
 
-    ComputedMetrics {
-        graph,
-        structural,
-        complexity,
-        struct_metrics,
-        file_loc,
-        inlined,
-        duplication,
-        coverage,
-    }
+    ComputedMetrics { graph, complexity, caller_counts, coverage }
 }
 
 /// Set up timing instrumentation if requested, returns a printer to call after work is done.
@@ -250,11 +192,10 @@ fn setup_timing(enabled: bool) -> Option<timing::TimingPrinter> {
 
 /// Load cache entries and collect units matching the filter.
 /// Entries with `cached_at < generation_id` are stale and skipped.
-/// Also loads all token caches for CPD (which needs project-wide data).
 ///
 /// In diff mode every unit is loaded (metrics need the full graph) and the
 /// returned [`DisplayScope`] holds the Changed Units — those whose span
-/// overlaps a changed line — plus the touched files for `file_loc`.
+/// overlaps a changed line.
 fn run_extractor(
     name: &str,
     progress: &CheckProgress,
@@ -301,7 +242,7 @@ fn extract_and_analyze(
     run_extractors(ctx, progress);
 
     let spinner = progress.start_spinner("Loading cache");
-    let (entries, units, all_tokens, scope) =
+    let (entries, units, scope) =
         load_filtered_units(&ctx.store, filter, folder, ctx.generation_id)?;
     spinner.finish();
 
@@ -317,7 +258,6 @@ fn extract_and_analyze(
     let entry_count = entries.len();
     let mut computed = compute_all_metrics(
         units,
-        &all_tokens,
         &ctx.config,
         progress,
         cov_files,

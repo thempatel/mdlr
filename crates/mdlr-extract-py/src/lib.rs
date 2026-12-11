@@ -1,6 +1,3 @@
-mod branches;
-#[cfg(test)]
-mod branches_test;
 mod calls;
 #[cfg(test)]
 mod calls_test;
@@ -10,10 +7,6 @@ mod cognitive_test;
 mod field_access;
 #[cfg(test)]
 mod field_access_test;
-mod scopes;
-#[cfg(test)]
-mod scopes_test;
-mod tokenizer;
 mod visitor;
 
 use anyhow::{Context, Result};
@@ -22,7 +15,7 @@ use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
 /// Extract Python units from all source files under `root`,
-/// writing per-file `FileCacheEntry` JSON and `.tokens` blobs into `cache_dir`.
+/// writing per-file `FileCacheEntry` JSON into `cache_dir`.
 pub fn extract(
     root: &Path,
     cache_dir: &Path,
@@ -136,15 +129,6 @@ fn process_file(
     std::fs::write(&output_file, json).with_context(|| {
         format!("Failed to write {}", output_file.display())
     })?;
-
-    // Write token cache for CPD
-    let file_tokens = tokenizer::tokenize_py(&source, &rel_path, timestamp);
-    let token_bytes = mdlr_cpd::binary::serialize(&file_tokens);
-    let token_file =
-        cache_file_path(output_dir, Path::new(&rel_path), "tokens");
-    if let Err(e) = std::fs::write(&token_file, token_bytes) {
-        eprintln!("Failed to write tokens for {}: {e}", rel_path);
-    }
 
     Ok(())
 }

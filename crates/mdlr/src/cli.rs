@@ -85,7 +85,7 @@ pub enum Command {
     },
     /// Ignore specific metrics for specific symbols to reduce false positives
     Ignore {
-        /// Metric name to ignore (e.g., "fan_in", "lcom")
+        /// Metric name to ignore (e.g., "function_size", "cognitive")
         metric: Option<String>,
         /// Symbol ID to ignore the metric for
         symbol: Option<String>,

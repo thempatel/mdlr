@@ -1,11 +1,8 @@
-mod branches;
 mod calls;
 mod cognitive;
 mod field_access;
 mod path_util;
-mod scopes;
 mod test_crate;
-mod tokenizer;
 mod visitor;
 mod walk;
 mod workspace;
@@ -17,7 +14,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Extract Rust units from all workspace members at `manifest_path`,
-/// writing per-file `FileCacheEntry` JSON and `.tokens` blobs into `cache_dir`.
+/// writing per-file `FileCacheEntry` JSON into `cache_dir`.
 ///
 /// `packages` filters which workspace members to extract from; pass an empty
 /// slice to extract from all local workspace members.
@@ -118,22 +115,6 @@ pub fn extract(
                     "Failed to serialize output for {}: {}",
                     source_path, e
                 );
-            }
-        }
-
-        // Write token cache for CPD
-        let abs_source_path = workspace_dir.join(&source_path);
-        if let Ok(source_text) = std::fs::read_to_string(&abs_source_path) {
-            let file_tokens = tokenizer::tokenize_rust(
-                &source_text,
-                &source_path,
-                timestamp,
-            );
-            let token_bytes = mdlr_cpd::binary::serialize(&file_tokens);
-            let token_file =
-                cache_file_path(cache_dir, Path::new(&source_path), "tokens");
-            if let Err(e) = std::fs::write(&token_file, token_bytes) {
-                eprintln!("Failed to write tokens for {}: {}", source_path, e);
             }
         }
     }

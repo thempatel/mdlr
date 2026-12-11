@@ -96,9 +96,6 @@ func main() {
 	if add.Kind != "Function" {
 		t.Errorf("expected Function, got %s", add.Kind)
 	}
-	if add.Params != 2 {
-		t.Errorf("expected 2 params, got %d", add.Params)
-	}
 
 	main := findUnit(units, "main.go::main")
 	if main == nil {
@@ -182,48 +179,6 @@ type Reader interface {
 	}
 }
 
-func TestBranches(t *testing.T) {
-	results := setupTestProject(t, map[string]string{
-		"branchy.go": `package main
-
-func branchy(x int) string {
-	if x > 0 {
-		return "positive"
-	} else if x < 0 {
-		return "negative"
-	}
-
-	for i := 0; i < 10; i++ {
-		if i%2 == 0 {
-			continue
-		}
-	}
-
-	switch x {
-	case 1:
-		return "one"
-	case 2:
-		return "two"
-	case 3:
-		return "three"
-	}
-
-	return "zero"
-}
-`,
-	})
-
-	units := results["branchy.go"]
-	fn := findUnit(units, "branchy.go::branchy")
-	if fn == nil {
-		t.Fatal("expected unit branchy.go::branchy")
-	}
-	// if + for + nested if + switch(3 cases - 1 = 2)
-	if fn.Branches < 4 {
-		t.Errorf("expected at least 4 branches, got %d", fn.Branches)
-	}
-}
-
 func TestCognitiveComplexity(t *testing.T) {
 	results := setupTestProject(t, map[string]string{
 		"complex.go": `package main
@@ -291,34 +246,6 @@ func (c *Cache) Get(key string) string {
 	}
 	if len(get.Reads) == 0 {
 		t.Error("Get should have reads (c.data)")
-	}
-}
-
-func TestMaxScopeLines(t *testing.T) {
-	results := setupTestProject(t, map[string]string{
-		"scope.go": `package main
-
-func scoped(x int) {
-	if x > 0 {
-		a := 1
-		b := 2
-		c := 3
-		_ = a + b + c
-	}
-	y := x
-	_ = y
-}
-`,
-	})
-
-	units := results["scope.go"]
-	fn := findUnit(units, "scope.go::scoped")
-	if fn == nil {
-		t.Fatal("expected unit scope.go::scoped")
-	}
-	// The if block spans ~5 lines
-	if fn.MaxScopeLines < 4 {
-		t.Errorf("expected max_scope_lines >= 4, got %d", fn.MaxScopeLines)
 	}
 }
 
@@ -425,35 +352,11 @@ func one() int { return int(C.one()) }
 	if fn.Span.StartLine != 6 || fn.Span.EndLine != 11 {
 		t.Errorf("span = %d-%d, want 6-11", fn.Span.StartLine, fn.Span.EndLine)
 	}
-	if fn.Branches != 1 {
-		t.Errorf("branches = %d, want 1", fn.Branches)
+	if fn.CognitiveComplexity != 1 {
+		t.Errorf("cognitive_complexity = %d, want 1", fn.CognitiveComplexity)
 	}
 	if _, ok := results["native_gen.go"]; ok {
 		t.Error("generated cgo file should be excluded")
-	}
-}
-
-func TestLogicalOperatorBranches(t *testing.T) {
-	results := setupTestProject(t, map[string]string{
-		"logic.go": `package main
-
-func logic(a, b, c bool) bool {
-	if a && b || c {
-		return true
-	}
-	return false
-}
-`,
-	})
-
-	units := results["logic.go"]
-	fn := findUnit(units, "logic.go::logic")
-	if fn == nil {
-		t.Fatal("expected unit logic.go::logic")
-	}
-	// if + && + ||
-	if fn.Branches < 3 {
-		t.Errorf("expected at least 3 branches, got %d", fn.Branches)
 	}
 }
 
