@@ -9,8 +9,9 @@
 
 mod lang;
 mod syntax;
+mod tokens;
 
-use mdlr_core::Unit;
+use mdlr_core::{Token, Unit};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
@@ -22,6 +23,8 @@ pub struct FileUnits {
     /// Path relative to the project root.
     pub path: PathBuf,
     pub units: Vec<Unit>,
+    /// The file's normalized tokens, for copy-paste detection.
+    pub tokens: Vec<Token>,
 }
 
 /// Every file under `root` that git would not ignore, relative to `root`.
@@ -50,8 +53,8 @@ pub fn extract(root: &Path, files: &[PathBuf]) -> Vec<FileUnits> {
     let mut out: Vec<FileUnits> = files
         .par_iter()
         .filter_map(|rel| {
-            let units = languages.extract_file(root, rel)?;
-            Some(FileUnits { path: rel.clone(), units })
+            let (units, tokens) = languages.extract_file(root, rel)?;
+            Some(FileUnits { path: rel.clone(), units, tokens })
         })
         .collect();
     out.sort_by(|a, b| a.path.cmp(&b.path));

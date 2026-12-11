@@ -9,10 +9,11 @@ use crate::find_project_root;
 use crate::progress::CheckProgress;
 use crate::project::Project;
 use crate::timing;
-use mdlr_core::{Graph, Unit, build_with_progress as build_graph};
+use mdlr_core::{Graph, Token, Unit, build_with_progress as build_graph};
 use mdlr_extract::FileUnits;
 use mdlr_metrics::{
-    ComplexityMetrics, CoverageMetrics, LcovData, caller_counts,
+    ComplexityMetrics, CoverageMetrics, DistributionMetrics, FileTokens,
+    LcovData, caller_counts, compute_duplication,
 };
 use std::collections::HashMap;
 
@@ -28,6 +29,8 @@ pub(crate) struct ComputedMetrics {
     /// Incoming edges per unit id over the whole loaded graph. Not a reported
     /// metric: `function_size`'s low side reads it.
     pub(crate) caller_counts: HashMap<String, usize>,
+    /// `None` when `duplication_pct` is disabled.
+    pub(crate) duplication: Option<DistributionMetrics>,
     pub(crate) coverage: Option<CoverageMetrics>,
 }
 
@@ -145,9 +148,33 @@ fn compute_coverage(
     Some(cov)
 }
 
+/// `duplication_pct` for `graph`'s units, with copies looked for across
+/// every file in `tokens`. `None` when the metric is disabled.
+fn compute_duplication_pct(
+    graph: &Graph,
+    tokens: &[(PathBuf, Vec<Token>)],
+    config: &config::Config,
+    progress: &CheckProgress,
+) -> Option<DistributionMetrics> {
+    if config.is_disabled("duplication_pct") {
+        return None;
+    }
+    let spinner = progress.start_spinner("Detecting duplicates");
+    let files: Vec<FileTokens> = tokens
+        .iter()
+        .map(|(path, tokens)| FileTokens { path, tokens })
+        .collect();
+    let duplication = tracing::info_span!("cpd").in_scope(|| {
+        compute_duplication(&files, &graph.units, config.cpd.min_tokens)
+    });
+    spinner.finish();
+    Some(duplication)
+}
+
 #[tracing::instrument(name = "compute_metrics", skip_all)]
 fn compute_all_metrics(
     units: Vec<Unit>,
+    tokens: &[(PathBuf, Vec<Token>)],
     config: &config::Config,
     progress: &CheckProgress,
     cov_files: &[PathBuf],
@@ -167,10 +194,12 @@ fn compute_all_metrics(
     let caller_counts = caller_counts(&graph);
     bar.finish();
 
+    let duplication =
+        compute_duplication_pct(&graph, tokens, config, progress);
     let coverage =
         compute_coverage(&graph, cov_files, repo_root, config, progress);
 
-    ComputedMetrics { graph, complexity, caller_counts, coverage }
+    ComputedMetrics { graph, complexity, caller_counts, duplication, coverage }
 }
 
 /// Set up timing instrumentation if requested, returns a printer to call after work is done.
@@ -200,8 +229,13 @@ fn extract_and_analyze(
     progress: &CheckProgress,
     cov_files: &[PathBuf],
 ) -> Result<(ComputedMetrics, usize, Option<DisplayScope>)> {
-    let files = ctx.extract();
+    let mut files = ctx.extract();
     let file_count = files.len();
+    // Copies are looked for across the whole project, whatever the filter.
+    let tokens: Vec<(PathBuf, Vec<Token>)> = files
+        .iter_mut()
+        .map(|f| (f.path.clone(), std::mem::take(&mut f.tokens)))
+        .collect();
     let (units, scope) =
         select_units(files, ctx.project.root(), filter, folder);
 
@@ -216,6 +250,7 @@ fn extract_and_analyze(
 
     let mut computed = compute_all_metrics(
         units,
+        &tokens,
         &ctx.config,
         progress,
         cov_files,

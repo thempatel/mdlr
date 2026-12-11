@@ -66,6 +66,7 @@ impl TwoSidedThresholds {
 pub struct ThresholdsConfig {
     pub function_size: TwoSidedThresholds,
     pub cognitive: MetricThresholds,
+    pub duplication_pct: MetricThresholds,
     pub line_cov: MetricThresholds,
     pub uncov_branches: MetricThresholds,
 }
@@ -94,6 +95,7 @@ const DEFAULT_FUNCTION_SIZE: TwoSidedThresholds = TwoSidedThresholds {
 const DEFAULT_THRESHOLDS: ThresholdsConfig = ThresholdsConfig {
     function_size: DEFAULT_FUNCTION_SIZE,
     cognitive: mt(5.0, 10.0, 15.0, 25.0),
+    duplication_pct: mt(3.0, 5.0, 10.0, 20.0),
     // Lower-is-worse: fields are the LOW boundary of each bucket.
     line_cov: mt(90.0, 80.0, 70.0, 60.0),
     uncov_branches: mt(1.0, 3.0, 6.0, 10.0),
@@ -136,17 +138,40 @@ impl ThresholdsConfig {
 /// Canonical metric names — the identifiers shown by `mdlr metrics ls`,
 /// printed in the `metric` column / JSON keys, and accepted in
 /// `disabled_metrics`. The single source of truth for which names are valid.
-pub const METRIC_NAMES: &[&str] =
-    &["function_size", "cognitive", "line_cov", "uncov_branches"];
+pub const METRIC_NAMES: &[&str] = &[
+    "function_size",
+    "cognitive",
+    "duplication_pct",
+    "line_cov",
+    "uncov_branches",
+];
+
+/// Copy-paste detection settings for `duplication_pct`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CpdConfig {
+    /// Fewest tokens a copied block, and a unit's share of it, must have to
+    /// count (default: 50).
+    pub min_tokens: usize,
+}
+
+impl Default for CpdConfig {
+    fn default() -> Self {
+        Self { min_tokens: 50 }
+    }
+}
 
 /// Main configuration struct
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default)]
     pub thresholds: ThresholdsConfig,
+    #[serde(default)]
+    pub cpd: CpdConfig,
     /// Canonical metric names to suppress from `check` output. Disabling is an
     /// output-control concern: bundled compute passes still run, but the
-    /// coverage pass is skipped when its metrics are fully disabled.
+    /// copy-paste and coverage passes are skipped when their metrics are
+    /// disabled.
     #[serde(default)]
     pub disabled_metrics: Vec<String>,
 }

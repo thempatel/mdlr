@@ -511,7 +511,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "mdlr-core",
+ "mdlr-extract",
  "serde",
+ "tempfile",
  "tracing",
 ]
 

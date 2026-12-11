@@ -46,6 +46,12 @@ thresholds:
     fair: 15
     poor: 25
 
+  duplication_pct:
+    excellent: 3
+    good: 5
+    fair: 10
+    poor: 20
+
   # Coverage metrics (only emitted when --cov is passed).
   # line_cov is lower-is-worse: each field is the LOW boundary of that bucket.
   line_cov:
@@ -63,6 +69,15 @@ thresholds:
 
 Keys that do not name one of these metrics are ignored.
 
+### Copy-Paste Detection
+
+```yaml
+cpd:
+  min_tokens: 50
+```
+
+`min_tokens` is the fewest tokens a copied block must have to count, and the fewest of its tokens a unit must hold to be charged for it. See [Duplication](../metrics/duplication.md).
+
 ### Disabling Metrics
 
 List metric names under `disabled_metrics` to suppress them from `mdlr check` output (text rows, JSON fields, and the per-symbol view):
@@ -72,11 +87,11 @@ disabled_metrics:
   - uncov_branches
 ```
 
-Use the canonical metric names shown by `mdlr metrics ls` — `function_size`, `cognitive`, `line_cov`, `uncov_branches`.
+Use the canonical metric names shown by `mdlr metrics ls` — `function_size`, `cognitive`, `duplication_pct`, `line_cov`, `uncov_branches`.
 
 Behavior:
 
-- **Output-control, not compute-control.** A disabled metric is omitted from output, but `function_size` and `cognitive` share one computation pass, so disabling one saves no work. Coverage parsing is skipped when both `line_cov` and `uncov_branches` are disabled.
+- **Output-control, not compute-control.** A disabled metric is omitted from output, but `function_size` and `cognitive` share one computation pass, so disabling one saves no work. Copy detection is skipped when `duplication_pct` is disabled, and coverage parsing is skipped when both `line_cov` and `uncov_branches` are disabled.
 - **Composite JSON objects** (`complexity`, `coverage`) drop only the disabled sub-fields, and are omitted entirely when all their metrics are disabled.
 - **Unknown names** are reported as a warning on stderr and ignored — a typo leaves the metric enabled, so check the warning.
 - `mdlr metrics ls` and `mdlr metrics get <name>` annotate disabled metrics with `(disabled)`.
@@ -92,6 +107,7 @@ The default thresholds are based on empirical observations of healthy codebases:
 | function_size (high side) | < 20 | < 50 | < 100 | < 200 | >= 200 |
 | function_size (low side) | >= 5 | 4 | 3 | <= 2 | unreachable |
 | cognitive | < 5 | < 10 | < 15 | < 25 | >= 25 |
+| duplication_pct | < 3 | < 5 | < 10 | < 20 | >= 20 |
 
 `function_size` is two-sided — a value gets the worse of its two side buckets. The low side only applies to functions with exactly one visible caller; see [Function Size](../metrics/function-size.md) for details.
 
