@@ -7,7 +7,7 @@ mod python;
 mod rust;
 mod typescript;
 
-use mdlr_core::Unit;
+use mdlr_core::{Token, Unit};
 use std::path::{Path, PathBuf};
 
 /// A source file handed to a language's extractor.
@@ -71,7 +71,7 @@ impl Languages {
         &self,
         root: &Path,
         rel: &Path,
-    ) -> Option<Vec<Unit>> {
+    ) -> Option<(Vec<Unit>, Vec<Token>)> {
         let ext = rel.extension()?.to_str()?;
         let (_, language) =
             self.by_extension.iter().find(|(exts, _)| exts.contains(&ext))?;
@@ -83,6 +83,7 @@ impl Languages {
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&language.grammar(ext)).ok()?;
         let tree = parser.parse(text.as_bytes(), None)?;
-        Some(language.extract(&SourceFile { rel, text: &text }, &tree))
+        let units = language.extract(&SourceFile { rel, text: &text }, &tree);
+        Some((units, crate::tokens::tokens(&tree)))
     }
 }

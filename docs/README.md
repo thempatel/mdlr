@@ -149,6 +149,7 @@ Use the canonical names from `mdlr metrics ls`. See [Configuration](reference/co
 
 - [Overview](metrics/overview.md) — summary of every metric and bucket labels
 - [Function Size](metrics/function-size.md) — lines per function, plus tiny single-caller pass-throughs
+- [Duplication](metrics/duplication.md) — share of a unit's lines copied elsewhere in the project
 - [Cognitive Complexity](metrics/cognitive-complexity.md) — nesting-aware complexity metric
 - [Line Coverage](metrics/line-coverage.md) — per-function test coverage from LCOV
 - [Uncovered Branches](metrics/uncov-branches.md) — per-function untaken branches from LCOV

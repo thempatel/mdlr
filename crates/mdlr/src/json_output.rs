@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use mdlr_core::Unit;
-use mdlr_metrics::{ComplexityMetrics, CoverageMetrics};
+use mdlr_metrics::{ComplexityMetrics, CoverageMetrics, DistributionMetrics};
 
 use crate::config::{Bucket, Config};
 
@@ -77,6 +77,22 @@ pub fn build_complexity_json(
             "p90": complexity.cognitive.p90,
             "distribution": distribution_json(&complexity.cognitive.distribution, "id", "complexity", units, |_, v| th["cognitive"].evaluate(v as f64)),
         },
+    })
+}
+
+/// Build JSON for `duplication_pct`; units without duplicated lines are left
+/// out of the distribution.
+pub fn build_duplication_json(
+    dup: &DistributionMetrics,
+    config: &Config,
+    units: &UnitMap,
+) -> serde_json::Value {
+    let thresholds = &config.thresholds.duplication_pct;
+    serde_json::json!({
+        "max": dup.max,
+        "mean": dup.mean,
+        "p90": dup.p90,
+        "distribution": distribution_json(&dup.distribution, "id", "duplication_pct", units, |_, v| thresholds.evaluate(v as f64)),
     })
 }
 

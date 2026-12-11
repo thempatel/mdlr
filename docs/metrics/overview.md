@@ -11,6 +11,12 @@ mdlr computes per-function metrics that point at the functions most worth cleani
 | [Function Size](function-size.md) | Lines of code per function; tiny single-caller functions are flagged too |
 | [Cognitive Complexity](cognitive-complexity.md) | Nesting-aware complexity that penalizes deeply nested code |
 
+### Duplication
+
+| Metric | Description |
+|--------|-------------|
+| [Duplication](duplication.md) | % of a unit's lines that are part of a block copied elsewhere in the project |
+
 ### Coverage Metrics
 
 Computed when `mdlr check --cov <file>` is run with an LCOV coverage file.
@@ -22,11 +28,11 @@ Computed when `mdlr check --cov <file>` is run with an LCOV coverage file.
 
 ## How Metrics Are Computed
 
-1. **Graph extraction**: Source files are parsed using the relevant compiler for that language to identify code units (functions, structs, traits, etc.)
+1. **Parsing**: Every source file is parsed with tree-sitter to find units (functions, methods, structs and classes) and the calls they make. See [Languages](../reference/languages.md)
 
-2. **Edge detection**: Relationships between units are identified (calls, reads, writes)
+2. **Call graph**: Calls are linked to the units they name
 
-3. **Metric computation**: Function size and cognitive complexity come from each unit; the call graph supplies the caller count that `function_size`'s low side reads
+3. **Metric computation**: Function size and cognitive complexity come from each unit; the call graph supplies the caller count that `function_size`'s low side reads; `duplication_pct` comes from comparing every file's tokens
 
 ## Using Metrics
 

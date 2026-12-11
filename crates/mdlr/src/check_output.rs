@@ -20,6 +20,7 @@ fn metrics_bundle(computed: &ComputedMetrics) -> MetricsBundle<'_> {
     MetricsBundle {
         complexity: &computed.complexity,
         caller_counts: &computed.caller_counts,
+        duplication: computed.duplication.as_ref(),
         coverage: computed.coverage.as_ref(),
     }
 }
@@ -169,6 +170,10 @@ fn build_metrics_json(
             &computed.caller_counts,
         ),
     });
+    if let Some(dup) = computed.duplication.as_ref() {
+        metrics["duplication"] =
+            crate::json_output::build_duplication_json(dup, config, &units);
+    }
     if let Some(cov) = computed.coverage.as_ref() {
         metrics["coverage"] = crate::json_output::build_coverage_json(cov);
     }

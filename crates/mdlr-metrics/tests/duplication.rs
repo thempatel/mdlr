@@ -1,0 +1,132 @@
+use mdlr_metrics::{FileTokens, compute_duplication};
+use std::collections::HashMap;
+use std::fs;
+
+const MIN_TOKENS: usize = 50;
+
+/// `duplication_pct` per unit id for a project made of `files`.
+fn duplication(files: &[(&str, &str)]) -> HashMap<String, usize> {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, src) in files {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, src).unwrap();
+    }
+    let paths = mdlr_extract::project_files(dir.path());
+    let extracted = mdlr_extract::extract(dir.path(), &paths);
+    let tokens: Vec<FileTokens> = extracted
+        .iter()
+        .map(|f| FileTokens { path: &f.path, tokens: &f.tokens })
+        .collect();
+    let units: Vec<_> =
+        extracted.iter().flat_map(|f| f.units.clone()).collect();
+    compute_duplication(&tokens, &units, MIN_TOKENS)
+        .distribution
+        .into_iter()
+        .collect()
+}
+
+const TOTALS: &str = "
+export function totals(orders: Order[]): Summary {
+  let count = 0;
+  let sum = 0;
+  for (const order of orders) {
+    if (order.status === 'paid') {
+      count += 1;
+      sum += order.amount * (1 - order.discount);
+    }
+  }
+  return { count, sum, average: count > 0 ? sum / count : 0 };
+}
+";
+
+#[test]
+fn copied_functions_are_fully_duplicated() {
+    let renamed = TOTALS
+        .replace("totals", "revenue")
+        .replace("order", "item")
+        .replace("'paid'", "'shipped'");
+    let dup = duplication(&[("a.ts", TOTALS), ("b.ts", &renamed)]);
+    assert_eq!(dup.get("a.ts::totals"), Some(&100));
+    assert_eq!(dup.get("b.ts::revenue"), Some(&100));
+}
+
+#[test]
+fn comments_do_not_break_a_copy() {
+    let commented = TOTALS
+        .replace("let sum = 0;", "let sum = 0; /* in cents */")
+        .replace("count += 1;", "count += 1; // one more");
+    let dup = duplication(&[("a.ts", TOTALS), ("b.ts", &commented)]);
+    assert_eq!(dup.get("b.ts::totals"), Some(&100));
+}
+
+#[test]
+fn distinct_functions_are_not_duplicated() {
+    let other = "
+export function label(user: User): string {
+  return user.name.length > 20 ? `${user.name.slice(0, 20)}...` : user.name;
+}
+";
+    assert!(duplication(&[("a.ts", TOTALS), ("b.ts", other)]).is_empty());
+}
+
+fn service(name: &str, model: &str) -> String {
+    format!(
+        "
+export class {name} extends BaseService<{model}> {{
+  constructor({{ orgId }}: {{ orgId: string }}) {{
+    super({{ orgId, model: {model} }});
+  }}
+
+  async findOne(id: string): Promise<{model} | null> {{
+    return this.repository.findOne({{ where: {{ id, orgId: this.orgId }} }});
+  }}
+}}
+"
+    )
+}
+
+/// Services whose constructors only call `super()` repeat the same tokens
+/// from class to class, but each constructor holds too few of them to count.
+#[test]
+fn short_constructors_shared_by_many_classes_are_not_duplicated() {
+    let files: Vec<(String, String)> =
+        ["Agency", "Variation", "Offer", "Test"]
+            .iter()
+            .map(|m| {
+                (format!("{m}.service.ts"), service(&format!("{m}Service"), m))
+            })
+            .collect();
+    let files: Vec<(&str, &str)> =
+        files.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
+    let dup = duplication(&files);
+    assert!(
+        dup.keys().all(|id| !id.ends_with("::constructor")),
+        "constructors flagged: {dup:?}"
+    );
+}
+
+#[test]
+fn percentages_stay_within_one_hundred_with_overloads() {
+    let overloaded = format!(
+        "
+export function totals(orders: Order[]): Summary;
+export function totals(orders: Order[], currency: string): Summary;
+{}",
+        TOTALS.trim_start().replace(
+            "totals(orders: Order[]): Summary {",
+            "totals(orders: Order[], currency?: string): Summary {",
+        )
+    );
+    let dup = duplication(&[("a.ts", TOTALS), ("b.ts", &overloaded)]);
+    assert!(dup.values().all(|&pct| pct <= 100), "{dup:?}");
+    assert!(dup.contains_key("b.ts::totals"));
+}
+
+#[test]
+fn a_copy_within_one_file_counts() {
+    let twice = format!("{TOTALS}\n{}", TOTALS.replace("totals", "again"));
+    let dup = duplication(&[("a.ts", &twice)]);
+    assert_eq!(dup.get("a.ts::totals"), Some(&100));
+    assert_eq!(dup.get("a.ts::again"), Some(&100));
+}

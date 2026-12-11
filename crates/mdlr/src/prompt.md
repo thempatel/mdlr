@@ -56,6 +56,7 @@ mdlr metrics get cognitive
 
 - **function_size**: Lines of code in a function. Two-sided: high = hard to understand/test (split it); low (1-2 lines, flagged only when the function has exactly one caller) = a pass-through adding indirection without abstraction (inline it into its caller). Tiny functions with zero or multiple callers are never flagged — do not inline trait-required methods, public API accessors, or shared helpers
 - **cognitive**: Nesting-aware complexity. High = hard to understand (penalizes deep nesting)
+- **duplication_pct**: Share of a unit's lines copied from or to elsewhere in the project. High = copy-paste; extract the shared code into one function
 - **line_cov** (only with `--cov`): Per-function test coverage %. LOW = untested (lower is worse)
 - **uncov_branches** (only with `--cov` + BRDA): Per-function untaken branches. High = unexercised code paths
 
