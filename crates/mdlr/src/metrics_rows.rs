@@ -1,7 +1,7 @@
 //! Metric row collection for CLI output.
 
-use crate::cache::Ignores;
 use crate::config::{Bucket, Config, MetricThresholds, TwoSidedThresholds};
+use crate::ignores_store::Ignores;
 use mdlr_metrics::{ComplexityMetrics, CoverageMetrics, SortDirection};
 use std::collections::HashMap;
 

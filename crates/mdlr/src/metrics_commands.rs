@@ -2,7 +2,6 @@
 
 use anyhow::{Result, bail};
 
-use crate::cache::CacheStore;
 use crate::cli::MetricsCommand;
 use crate::config;
 use crate::find_project_root;
@@ -35,9 +34,7 @@ pub fn handle_metrics(
     // Load config (if any) so we can flag disabled metrics. Falls back to
     // defaults when run outside a project.
     let root = find_project_root(Path::new("."), explicit_root);
-    let config = CacheStore::open(&root)
-        .and_then(|s| config::load_from_dir(s.root()))
-        .unwrap_or_default();
+    let config = config::load_from_dir(&root).unwrap_or_default();
 
     match command {
         MetricsCommand::Ls => {

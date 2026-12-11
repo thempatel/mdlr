@@ -26,8 +26,7 @@ brew upgrade --cask mdlr
 ```
 
 Linux users download a tarball from the [latest GitHub Release](https://github.com/thempatel/mdlr/releases/latest)
-(Homebrew casks are macOS-only). Each tarball contains both the `mdlr` binary and
-its `mdlr-extract-go` sibling — keep them together in the same directory.
+(Homebrew casks are macOS-only). Each tarball contains the single `mdlr` binary.
 
 | OS    | Arch   | libc  | Install                                   |
 | ----- | ------ | ----- | ----------------------------------------- |
@@ -46,7 +45,7 @@ its `mdlr-extract-go` sibling — keep them together in the same directory.
 
 `mdlr prompt` prints a markdown brief that walks the agent through running `mdlr check`, reading the ranked output, picking the worst offenders, and verifying its fixes. The agent works the list from there — you just review the diffs.
 
-On a feature branch `mdlr check` analyzes only the files you've changed vs. `main`. On `main`/`master` it analyzes the whole repo. The first run extracts everything; later runs reuse a cache in `.mdlr/` and only re-extract files that changed.
+On a feature branch `mdlr check` analyzes only the files you've changed vs. `main`. On `main`/`master` it analyzes the whole repo. Every run parses all source files from scratch (with tree-sitter, in parallel), so there is no cache to keep in sync.
 
 If you want to see what the agent will be working with, run it yourself:
 
@@ -106,13 +105,9 @@ mdlr ls src/metrics
 mdlr get "mdlr::check::handle_check"
 ```
 
-### Cache
+### The `.mdlr/` folder
 
-Analysis results are cached in `.mdlr/` at the project root. Add it to your `.gitignore`:
-
-```
-.mdlr/
-```
+`.mdlr/` at the project root holds your settings: `config.yaml` (see below) and `ignores.json` (written by `mdlr ignore`). Commit it so everyone gets the same thresholds and ignores. `mdlr` writes nothing else there; a `.mdlr/cache/` folder left by older versions can be deleted.
 
 ## Configuration
 

@@ -2,8 +2,9 @@
 
 use anyhow::{Result, bail};
 
-use crate::cache::{CacheStore, IgnoresStore};
 use crate::find_project_root;
+use crate::ignores_store::IgnoresStore;
+use crate::project::Project;
 use std::io::IsTerminal;
 use std::path::Path;
 
@@ -22,8 +23,7 @@ pub fn handle_ignore(
     }
 
     let root = find_project_root(Path::new("."), explicit_root);
-    let store = CacheStore::open(&root)?;
-    let ignores_store = store.ignores();
+    let ignores_store = Project::open(&root).ignores();
 
     if list {
         return handle_ignore_list(&ignores_store);

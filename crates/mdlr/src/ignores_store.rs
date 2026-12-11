@@ -1,7 +1,4 @@
-//! Ignore storage operations.
-//!
-//! IgnoresStore manages per-unit metric ignores, separate from
-//! the core cache storage.
+//! Per-unit metric ignores, stored in `.mdlr/ignores.json`.
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -104,6 +101,9 @@ impl IgnoresStore {
             return Ok(());
         }
 
+        fs::create_dir_all(&self.mdlr_dir).with_context(|| {
+            format!("Failed to create {:?}", self.mdlr_dir)
+        })?;
         let content = serde_json::to_string_pretty(ignores)?;
         fs::write(&path, content)
             .with_context(|| format!("Failed to write ignores: {:?}", path))?;

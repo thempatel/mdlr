@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
-use mdlr_core::{EdgeKind, Graph, Unit};
+use mdlr_core::{Graph, Unit};
 
 /// Call edges in both directions, restricted to units in the graph.
 pub(super) struct CallIndex<'a> {
@@ -21,8 +21,7 @@ impl<'a> CallIndex<'a> {
             callers: HashMap::new(),
             callees: HashMap::new(),
         };
-        let calls = graph.edges.iter().filter(|e| e.kind == EdgeKind::Calls);
-        for e in calls {
+        for e in &graph.edges {
             let (from, to) = (e.from.as_str(), e.to.as_str());
             if index.units.contains_key(from) && index.units.contains_key(to) {
                 index.callers.entry(to).or_default().insert(from);

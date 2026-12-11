@@ -1,17 +1,14 @@
 # Releasing mdlr
 
 Releases are cut **from a laptop, no CI**. GoReleaser cross-compiles every
-target with `cargo-zigbuild` (Rust) and the native Go toolchain, packages both
-binaries together, publishes a GitHub Release on `thempatel/mdlr`, and pushes a
-Homebrew **Cask** to `thempatel/homebrew-tap` for macOS.
+target with `cargo-zigbuild` (zig also compiles the tree-sitter grammars' C
+sources), publishes a GitHub Release on `thempatel/mdlr`, and pushes a Homebrew
+**Cask** to `thempatel/homebrew-tap` for macOS.
 
 ## What ships
 
-Each release produces, per platform, a `.tar.gz` containing **both** binaries
-side by side:
-
-- `mdlr` — the Rust binary (rust/ts/py extractors linked in)
-- `mdlr-extract-go` — the Go extractor, spawned at runtime as a sibling of `mdlr`
+Each release produces, per platform, a `.tar.gz` containing the single `mdlr`
+binary. All four languages are parsed in-process.
 
 The build matrix (see the [README](../README.md#installation) for how consumers
 install each one):
@@ -99,7 +96,7 @@ cat dist/homebrew/Casks/mdlr.rb  # inspect the generated cask
   downloaded (quarantined) binary is still blocked. The cask's post-install hook
   strips the `com.apple.quarantine` xattr, so `brew install` users are fine. If
   you run a **raw release tarball** directly, clear it yourself:
-  `xattr -dr com.apple.quarantine ./mdlr ./mdlr-extract-go`. The only way to drop
+  `xattr -dr com.apple.quarantine ./mdlr`. The only way to drop
   the prompt entirely (including raw tarballs) is to notarize with a paid Apple
   Developer account.
 - **Cask push rejected** — `gh auth token` lacks `repo` scope, or you are not
