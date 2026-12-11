@@ -28,8 +28,8 @@ mdlr check -A -f src/metrics
 mdlr check "mdlr::handle_check"
 mdlr check "mdlr::project::Project"
 
-# Show more results per metric
-mdlr check -k 10
+# Show more rows (default 10, worst first across all metrics; -1 for all)
+mdlr check -k 25
 
 # Pretty print as aligned table
 mdlr check --pretty
@@ -65,15 +65,15 @@ mdlr metrics get cognitive
 1. Run all unit tests.
    - **Optional**: run the test suite in coverage mode (e.g. `cargo llvm-cov --lcov --output-path lcov.info`, `coverage run --branch` + `coverage lcov`, `c8 --reporter=lcov`) and pass the resulting LCOV file to `mdlr check --cov <path>` in the next step. This adds `line_cov` and `uncov_branches` to the metrics output, and in text output ranks the least-covered unit first within each metric's severity bucket, so under-tested hot-spots reach the top of the list.
 2. Run `mdlr check` to identify modularity issues (add `--cov lcov.info` if you generated coverage in step 1)
-3. Focus on high-value opportunities (top of each metric)
+3. Focus on high-value opportunities (the top of the list: rows are sorted worst bucket first)
 4. Drill down with `mdlr check <symbol>` to get metrics for a specific unit
 5. Create a plan and consider alternatives before making changes
 6. Follow the plan to make the suggested improvements to the codebase
 7. Run `mdlr impact` and review every area it lists. For each area, write one line saying why your change reaches it, and say so plainly when you did not expect an area to be affected — then check that code. Also check each entry under `Gaps`: the graph cannot see all of their callers, so search for them yourself
-8. Ensure all existing tests continue to pass by running `cargo test`
+8. Ensure all existing tests continue to pass by running the project's test suite
 9. Update or add tests as needed to cover your changes
 10. If you add a new metric, CLI command, or language support, update the relevant documentation as specified in CLAUDE.md
-11. **Commit your changes** (see Final Step below)
+11. **Commit your changes**
 
 ## Important: Choose the Best Fix
 

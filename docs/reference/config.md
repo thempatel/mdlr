@@ -1,10 +1,10 @@
 # Configuration
 
-mdlr supports optional configuration through a YAML file at `.mdlr/config.yaml`. The config file is searched recursively up from the current working directory, similar to `.gitignore`.
+mdlr supports optional configuration through a YAML file at `.mdlr/config.yaml` in the project root.
 
 ## File Location
 
-Place your config file at `.mdlr/config.yaml` in your project root or any parent directory. mdlr searches upward from the current directory until it finds a config file or reaches the filesystem root.
+The project root is the nearest folder, from the current directory up, that holds `.git`, or the folder passed with `--root`. mdlr reads `.mdlr/config.yaml` there and nowhere else; without one, every default applies.
 
 ```
 project/

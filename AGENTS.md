@@ -6,10 +6,10 @@ Documentation lives in `docs/` with the following structure:
 
 ```
 docs/
-├── README.md                 # Index linking to all docs
-├── getting-started/          # Installation and quick start
-├── metrics/                  # Metric explanations and interpretation
-└── reference/                # CLI, graph structure, languages, sessions
+├── README.md                 # Installation, quick start, index linking to all docs
+├── metrics/                  # One page per metric, plus overview.md
+├── reference/                # CLI, configuration, languages, releasing
+└── plans/, research.md       # Design notes from past work; not kept current
 ```
 
 ### When to Update Docs
@@ -17,11 +17,11 @@ docs/
 Update documentation when:
 
 - **Adding a new metric**: Create `docs/metrics/<metric-name>.md` and add to `docs/metrics/overview.md` and `docs/README.md`
-- **Adding a CLI command**: Update `docs/reference/cli.md`
-- **Adding language support**: Update `docs/reference/languages.md`
-- **Changing graph structure**: Update `docs/reference/graph.md`
-- **Changing session storage**: Update `docs/reference/sessions.md`
-- **Changing installation steps**: Update `docs/README.md`
+- **Changing how a metric is computed or its defaults**: Update `docs/metrics/<metric-name>.md` and `docs/reference/config.md`
+- **Adding a CLI command or flag**: Update `docs/reference/cli.md`
+- **Adding or changing language support**: Update `docs/reference/languages.md`
+- **Changing configuration**: Update `docs/reference/config.md`
+- **Changing installation or release steps**: Update `docs/README.md` and `docs/reference/releasing.md`
 
 ### Documentation Style
 
@@ -36,11 +36,13 @@ Update documentation when:
 ### New Metric
 
 1. Add the computation to `crates/mdlr-metrics/src/` and export it from its `lib.rs`
-2. Wire it into `compute_all_metrics` in `crates/mdlr/src/check.rs` and the row specs in `crates/mdlr/src/metrics_rows.rs`
+2. Wire it into `compute_all_metrics` in `crates/mdlr/src/check.rs`, the row specs and `METRIC_ORDER` in `crates/mdlr/src/metrics_rows.rs`, and the diff-mode filter in `crates/mdlr/src/display_scope.rs`
 3. Add its thresholds to `crates/mdlr/src/config/types.rs`
 4. **Add it to the metrics list in `crates/mdlr/src/metrics_commands.rs`** with a description explaining what high/low values indicate
-5. Create `docs/metrics/<metric-name>.md`
-6. Update `docs/metrics/overview.md` and `docs/README.md`
+5. Add it to `METRIC_NAMES` in `crates/mdlr/src/config/types.rs` and, if it has JSON output, to `crates/mdlr/src/json_output.rs`
+6. Add a line to "Key Metrics" in `crates/mdlr/src/prompt.md`
+7. Create `docs/metrics/<metric-name>.md`
+8. Update `docs/metrics/overview.md`, `docs/README.md` and `docs/reference/config.md`
 
 **Important**: If a metric's meaning or interpretation changes, update its description in `crates/mdlr/src/metrics_commands.rs` accordingly.
 
@@ -53,16 +55,16 @@ Update documentation when:
 
 ### New CLI Command
 
-1. Add to `src/cli.rs` enums
-2. Add handler in `src/main.rs`
+1. Add to the enums in `crates/mdlr/src/cli.rs`
+2. Add a handler in `crates/mdlr/src/main.rs`
 3. Update `docs/reference/cli.md`
-4. Update `src/prompt.md` if the command affects the typical workflow
+4. Update `crates/mdlr/src/prompt.md` if the command affects the typical workflow
 
 ### Updating Functionality
 
-When changing CLI behavior, flags, or workflow:
+When changing CLI behavior, flags, metrics, or workflow:
 
-- Update `src/prompt.md` to reflect the changes (this is the agent-facing prompt output by `mdlr prompt`)
+- Update `crates/mdlr/src/prompt.md` to reflect the changes (this is the agent-facing prompt output by `mdlr prompt`)
 
 ## Running mdlr
 
