@@ -20,7 +20,7 @@ pub enum Command {
     Check {
         /// Path or symbol to constrain analysis to. Can be a file, directory, or fully qualified symbol ID (e.g., 'src/main.rs::handle_check').
         target: Option<String>,
-        /// Max opportunities to show per metric (-1 for all)
+        /// Max rows to show, worst first across all metrics (-1 for all)
         #[arg(short, default_value = "10", allow_hyphen_values = true)]
         k: i32,
         /// Pretty print as aligned table
@@ -68,7 +68,7 @@ pub enum Command {
         /// Path to list symbols from (defaults to current directory)
         #[arg(default_value = ".")]
         path: PathBuf,
-        /// Filter by unit kind (function, method, struct, module)
+        /// Filter by unit kind (function, method, struct)
         #[arg(long)]
         kind: Option<String>,
         /// Output format
@@ -85,7 +85,7 @@ pub enum Command {
     },
     /// Ignore specific metrics for specific symbols to reduce false positives
     Ignore {
-        /// Metric name to ignore (e.g., "function_size", "cognitive")
+        /// Metric name to ignore: function_size, cognitive or duplication_pct
         metric: Option<String>,
         /// Symbol ID to ignore the metric for
         symbol: Option<String>,

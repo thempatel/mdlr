@@ -4,9 +4,11 @@ mdlr parses Rust, TypeScript/JavaScript, Python and Go with [tree-sitter](https:
 
 Each language gives mdlr three things per unit (function, method, struct/class):
 
-- **span**: start and end lines, for `function_size` and coverage
+- **span**: start and end lines, for `function_size`, `duplication_pct` and coverage
 - **cognitive complexity**
 - **calls**: written as unit ids where the syntax identifies the target. The rest are matched by name to units of the same language (see [Calls matched by name](#calls-matched-by-name)). `function_size` and `mdlr impact` read the resulting call graph.
+
+Every file also gives its tokens, the leaves of its syntax tree, which `duplication_pct` compares to find copies. See [Duplication](../metrics/duplication.md).
 
 ## Summary
 
@@ -27,7 +29,7 @@ Each language gives mdlr three things per unit (function, method, struct/class):
 - `test` is treated as off, so `#[cfg(test)]` code is not analyzed and `mdlr impact` doesn't trace it.
 - Code for other platforms is skipped.
 
-**Units:** free functions, structs/enums/unions, and the functions of `impl` blocks. Methods of a project type get that type as parent. Items inside function bodies, trait default methods, and items produced by macros are not units.
+**Units:** free functions, structs, and the functions of `impl` blocks. A function of an `impl` on a project struct, enum or union is a method with that type as parent; enums and unions are not units themselves. Items inside function bodies, trait default methods, and items produced by macros are not units.
 
 **Calls resolved:**
 - **Paths:** `f()`, `m::f()`, `Type::f()`, `Self::f()`, `Trait::f()`, and `crate::`/`self::`/`super::` paths. They go through the module's items and `use` declarations, including groups and aliases, and renamed Cargo dependencies.

@@ -16,7 +16,7 @@ If a closure spans lines 20-30 inside a function spanning lines 1-50, lines 20-3
 
 ## Sort Direction
 
-`line_cov` is the first metric in mdlr that uses `SortDirection::Asc` — **lower values are worse**. The distribution is sorted worst-first (smallest %), so `-k 3` shows the three least-covered functions.
+`line_cov` is the only metric where **lower values are worse**. The distribution is sorted worst-first (smallest %), so `-k 3` shows the three least-covered functions.
 
 ## Effect on Ranking
 

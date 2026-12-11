@@ -171,9 +171,8 @@ pub fn parse_unit_kind(s: &str) -> Result<UnitKind> {
         "function" | "fn" => Ok(UnitKind::Function),
         "method" => Ok(UnitKind::Method),
         "struct" => Ok(UnitKind::Struct),
-        "module" | "mod" => Ok(UnitKind::Module),
         _ => bail!(
-            "Unknown unit kind '{}'. Valid kinds: function, method, struct, module",
+            "Unknown unit kind '{}'. Valid kinds: function, method, struct",
             s
         ),
     }

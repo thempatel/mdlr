@@ -13,8 +13,7 @@ pub struct Span {
 pub enum UnitKind {
     Function, // Standalone functions
     Method,   // Functions attached to structs (have parent)
-    Struct,
-    Module,
+    Struct, // Rust structs, TS/JS and Python classes, Go struct and interface types
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
