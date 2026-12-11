@@ -6,6 +6,7 @@ members = [
     "crates/mdlr-extract-rust",
     "crates/mdlr-extract-ts",
     "crates/mdlr-extract-py",
+    "crates/mdlr-extract",
     "crates/mdlr",
 ]
 exclude = [
@@ -23,6 +24,7 @@ mdlr-metrics = { path = "crates/mdlr-metrics" }
 mdlr-extract-rust = { path = "crates/mdlr-extract-rust" }
 mdlr-extract-ts = { path = "crates/mdlr-extract-ts" }
 mdlr-extract-py = { path = "crates/mdlr-extract-py" }
+mdlr-extract = { path = "crates/mdlr-extract" }
 
 # External dependencies
 serde = { version = "1", features = ["derive"] }
@@ -40,6 +42,14 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
 rayon = "1"
 indicatif = "0.17"
+toml = "1"
+
+# Parsing (tree-sitter and one grammar per language)
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+tree-sitter-python = "0.25"
+tree-sitter-go = "0.25"
 
 # Rust extractor (rust-analyzer published API, pinned to 0.0.307)
 ra_ap_hir = "=0.0.307"
