@@ -1,8 +1,9 @@
 //! `#[cfg(...)]` evaluation.
 //!
-//! Predicates are evaluated for the host target with no cargo features and
-//! without `test`, so `#[cfg(test)]` code and code for other platforms is left
-//! out, and each item has one active definition.
+//! Predicates are evaluated for the host target with every cargo feature on
+//! and without `test`: feature-gated code is analyzed, `#[cfg(test)]` code
+//! and code for other platforms is left out, and each item has one active
+//! definition.
 
 use crate::syntax::text;
 use tree_sitter::Node;
@@ -178,6 +179,7 @@ fn key_value(key: &str, value: &str) -> bool {
             matches!(value, "8" | "16" | "32" | "64" | "ptr")
         }
         "panic" => value == "unwind",
+        "feature" => true,
         "target_feature" => host_feature(value),
         _ => false,
     }

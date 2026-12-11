@@ -175,7 +175,7 @@ fn units_kinds_and_parents() {
 }
 
 #[test]
-fn cfg_test_and_other_platforms_are_left_out() {
+fn cfg_test_and_other_platforms_are_left_out_and_features_are_on() {
     let units = lib("
         pub fn kept() {}
         #[cfg(test)]
@@ -186,8 +186,10 @@ fn cfg_test_and_other_platforms_are_left_out() {
         fn elsewhere() {}
         #[cfg(feature = \"extra\")]
         fn featured() {}
+        #[cfg(not(feature = \"extra\"))]
+        fn featureless() {}
     ");
-    assert_eq!(ids(&units), ["demo::kept"]);
+    assert_eq!(ids(&units), ["demo::featured", "demo::kept"]);
 }
 
 #[test]
