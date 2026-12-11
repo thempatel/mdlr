@@ -9,8 +9,9 @@
 //! anonymous default export is `default`.
 //!
 //! Function and arrow expressions that are not assigned to a variable
-//! (callbacks, object properties, class fields) are not units, and nothing
-//! inside them is extracted or counted: no units, no calls, no complexity.
+//! (callbacks, object properties, class fields) are not units, and no units
+//! are looked for inside them. Their calls belong to the enclosing unit; their
+//! complexity is not counted.
 //! Methods of class declarations are units, but units are not looked for
 //! inside their bodies. Object methods and methods of class expressions are
 //! not units; function declarations inside them are, in the enclosing scope.
@@ -45,6 +46,7 @@ impl Language for TypeScript {
             path: file.rel.to_string_lossy().replace('\\', "/"),
             scope: Vec::new(),
             units: Vec::new(),
+            bodies: Vec::new(),
         };
         extractor.visit(tree.root_node());
         extractor.finish()
@@ -86,7 +88,7 @@ fn function_value(value: Node) -> Option<Node> {
     }
 }
 
-struct Extractor<'a> {
+struct Extractor<'a, 't> {
     file: &'a SourceFile<'a>,
     /// The file's path with `/` separators, the first segment of every id.
     path: String,
@@ -95,9 +97,11 @@ struct Extractor<'a> {
     /// Each unit, and whether it comes from a body-less signature
     /// (an overload, an abstract method, an ambient declaration).
     units: Vec<(Unit, bool)>,
+    /// Each unit's body, in the order of `units`.
+    bodies: Vec<Option<Node<'t>>>,
 }
 
-impl Extractor<'_> {
+impl<'t> Extractor<'_, 't> {
     fn src(&self) -> &str {
         self.file.text
     }
@@ -111,7 +115,7 @@ impl Extractor<'_> {
         id
     }
 
-    fn visit(&mut self, node: Node) {
+    fn visit(&mut self, node: Node<'t>) {
         match node.kind() {
             "function_declaration" | "generator_function_declaration" => {
                 self.function(node, None);
@@ -131,7 +135,7 @@ impl Extractor<'_> {
         }
     }
 
-    fn visit_children(&mut self, node: Node) {
+    fn visit_children(&mut self, node: Node<'t>) {
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             self.visit(child);
@@ -141,7 +145,7 @@ impl Extractor<'_> {
     /// A function declaration, or a function expression exported as
     /// default (`default` when it has no name). Function declarations nested
     /// in its body get its name as a scope segment.
-    fn function(&mut self, node: Node, default_name: Option<&str>) {
+    fn function(&mut self, node: Node<'t>, default_name: Option<&str>) {
         let Some(name) =
             self.name(node).or_else(|| default_name.map(str::to_string))
         else {
@@ -158,7 +162,7 @@ impl Extractor<'_> {
 
     /// `name = <function>`: a unit spanning the declarator. Anything else is
     /// walked for units in its initializer.
-    fn variable_declarator(&mut self, node: Node) {
+    fn variable_declarator(&mut self, node: Node<'t>) {
         let is_identifier = node
             .child_by_field_name("name")
             .is_some_and(|n| n.kind() == "identifier");
@@ -174,7 +178,7 @@ impl Extractor<'_> {
         }
     }
 
-    fn export(&mut self, node: Node) {
+    fn export(&mut self, node: Node<'t>) {
         let is_default = {
             let mut cursor = node.walk();
             node.children(&mut cursor).any(|c| c.kind() == "default")
@@ -205,7 +209,7 @@ impl Extractor<'_> {
     /// A class declaration or a class exported as default: a struct unit
     /// and one method unit per method. Method bodies are not walked for
     /// units.
-    fn class(&mut self, node: Node) {
+    fn class(&mut self, node: Node<'t>) {
         let name = self.name(node).unwrap_or_else(|| "default".to_string());
         let class = self.add_unit(&name, UnitKind::Struct, node, None, None);
         // An abstract class starts at `abstract`, after any decorators.
@@ -255,7 +259,7 @@ impl Extractor<'_> {
 
     /// A method's unit name: `get_`/`set_` prefixed for accessors (except
     /// private ones), `None` for computed names.
-    fn method_name(&self, method: Node) -> Option<String> {
+    fn method_name(&self, method: Node<'t>) -> Option<String> {
         let name = method.child_by_field_name("name")?;
         let raw = text(name, self.src());
         if raw.is_empty() {
@@ -283,7 +287,7 @@ impl Extractor<'_> {
 
     /// The text of `node`'s name field; `None` when it has none, or when
     /// error recovery left it empty.
-    fn name(&self, node: Node) -> Option<String> {
+    fn name(&self, node: Node<'t>) -> Option<String> {
         let name = text(node.child_by_field_name("name")?, self.src());
         (!name.is_empty()).then(|| name.to_string())
     }
@@ -292,16 +296,11 @@ impl Extractor<'_> {
         &mut self,
         name: &str,
         kind: UnitKind,
-        node: Node,
-        body: Option<Node>,
+        node: Node<'t>,
+        body: Option<Node<'t>>,
         parent: Option<String>,
     ) -> &mut Unit {
-        let (calls, cognitive) = match body {
-            Some(body) => {
-                (calls::calls(body, self.src()), cognitive::cognitive(body))
-            }
-            None => (Vec::new(), 0),
-        };
+        let cognitive = body.map_or(0, cognitive::cognitive);
         let signature = body.is_none() && kind != UnitKind::Struct;
         let unit = new_unit(
             self.scoped_id(Some(name)),
@@ -309,17 +308,25 @@ impl Extractor<'_> {
             self.file.rel,
             node,
             parent,
-            calls,
+            Vec::new(),
             cognitive,
         );
         self.units.push((unit, signature));
+        self.bodies.push(body);
         &mut self.units.last_mut().expect("just pushed").0
     }
 
-    /// The units, keeping a signature only when no implementation or later
-    /// signature has its id: overloads precede their implementation, and of
-    /// a set of overloads alone the last one is kept.
-    fn finish(self) -> Vec<Unit> {
+    /// The units with their calls, keeping a signature only when no
+    /// implementation or later signature has its id: overloads precede their
+    /// implementation, and of a set of overloads alone the last one is kept.
+    fn finish(mut self) -> Vec<Unit> {
+        let unit_bodies: HashSet<usize> =
+            self.bodies.iter().flatten().map(|b| b.id()).collect();
+        for ((unit, _), body) in self.units.iter_mut().zip(&self.bodies) {
+            if let Some(body) = body {
+                unit.calls = calls::calls(*body, self.file.text, &unit_bodies);
+            }
+        }
         let implemented: HashSet<String> = self
             .units
             .iter()

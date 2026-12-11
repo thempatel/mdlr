@@ -442,24 +442,25 @@ fn chained_calls_and_arguments() {
 }
 
 #[test]
-fn calls_in_nested_functions_are_not_counted() {
+fn calls_in_callbacks_count_but_not_calls_in_nested_units() {
     assert_eq!(
         calls_of(
             "items.forEach(x => helper(x)); run(function () { other(); }); \
              function inner() { deep(); }"
         ),
-        vec!["items.forEach", "run"]
+        vec!["items.forEach", "helper", "run", "other"]
     );
 }
 
 #[test]
-fn calls_in_class_and_object_methods_are_counted() {
-    assert_eq!(
-        calls_of(
-            "const o = { m() { fromObject(); } }; class C { m() { fromClass(); } }"
-        ),
-        vec!["fromObject", "fromClass"]
+fn calls_in_object_methods_count_but_not_calls_in_class_methods() {
+    // `C::m` is a unit of its own; an object method is not.
+    let units = extract(
+        "function f() { const o = { m() { fromObject(); } }; \
+         class C { m() { fromClass(); } } }\n",
     );
+    assert_eq!(units["src/test.ts::f"].calls, vec!["fromObject"]);
+    assert_eq!(units["src/test.ts::f::C::m"].calls, vec!["fromClass"]);
 }
 
 #[test]
