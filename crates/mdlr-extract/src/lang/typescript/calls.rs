@@ -4,22 +4,34 @@
 //! A callee is recorded when it is an identifier or a member chain of
 //! identifiers rooted at an identifier or `this`; `?.` and a trailing `!`
 //! are ignored (`a?.b()` is `a.b`). Computed members (`a[b]()`), `super`
-//! calls and tagged templates are not recorded. Nested functions are not
-//! walked into.
+//! calls and tagged templates are not recorded. Calls inside callbacks and
+//! other nested functions count, except inside the body of another unit.
 
-use super::{first_named_child, is_nested_function};
+use super::first_named_child;
 use crate::syntax::text;
+use std::collections::HashSet;
 use tree_sitter::Node;
 
-/// The distinct calls in `body`, in source order.
-pub(super) fn calls(body: Node, src: &str) -> Vec<String> {
+/// The distinct calls in `body`, in source order, not descending into any
+/// node in `unit_bodies` other than `body` itself.
+pub(super) fn calls(
+    body: Node,
+    src: &str,
+    unit_bodies: &HashSet<usize>,
+) -> Vec<String> {
     let mut out = Vec::new();
-    collect(body, src, &mut out);
+    collect(body, body.id(), src, unit_bodies, &mut out);
     out
 }
 
-fn collect(node: Node, src: &str, out: &mut Vec<String>) {
-    if is_nested_function(node.kind()) {
+fn collect(
+    node: Node,
+    root: usize,
+    src: &str,
+    unit_bodies: &HashSet<usize>,
+    out: &mut Vec<String>,
+) {
+    if node.id() != root && unit_bodies.contains(&node.id()) {
         return;
     }
     let callee = match node.kind() {
@@ -36,7 +48,7 @@ fn collect(node: Node, src: &str, out: &mut Vec<String>) {
     }
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
-        collect(child, src, out);
+        collect(child, root, src, unit_bodies, out);
     }
 }
 
