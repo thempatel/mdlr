@@ -35,20 +35,21 @@ Update documentation when:
 
 ### New Metric
 
-1. Add computation to `src/metrics/structural.rs` or create new file
-2. Export from `src/metrics/mod.rs`
-3. Wire into `handle_analyze` in `src/main.rs`
-4. **Add to the metrics list in `handle_metrics()` in `src/main.rs`** with a description explaining what high/low values indicate
+1. Add the computation to `crates/mdlr-metrics/src/` and export it from its `lib.rs`
+2. Wire it into `compute_all_metrics` in `crates/mdlr/src/check.rs` and the row specs in `crates/mdlr/src/metrics_rows.rs`
+3. Add its thresholds to `crates/mdlr/src/config/types.rs`
+4. **Add it to the metrics list in `crates/mdlr/src/metrics_commands.rs`** with a description explaining what high/low values indicate
 5. Create `docs/metrics/<metric-name>.md`
 6. Update `docs/metrics/overview.md` and `docs/README.md`
 
-**Important**: If a metric's meaning or interpretation changes, update its description in `handle_metrics()` accordingly.
+**Important**: If a metric's meaning or interpretation changes, update its description in `crates/mdlr/src/metrics_commands.rs` accordingly.
 
 ### New Language
 
-1. Create a new extractor crate under `crates/` that outputs `FileCacheEntry`-compatible JSON
-2. Wire orchestration into `crates/mdlr/src/main.rs`
-3. Update `docs/reference/languages.md`
+1. Add a tree-sitter grammar dependency and a module under `crates/mdlr-extract/src/lang/` implementing `Language` (units, ids, calls, cognitive complexity)
+2. Register its extensions in `crates/mdlr-extract/src/lang/mod.rs`
+3. Add tests in `crates/mdlr-extract/tests/<language>.rs`
+4. Update `docs/reference/languages.md`
 
 ### New CLI Command
 
