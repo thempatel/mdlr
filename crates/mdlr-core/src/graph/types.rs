@@ -13,8 +13,7 @@ pub struct Span {
 pub enum UnitKind {
     Function, // Standalone functions
     Method,   // Functions attached to structs (have parent)
-    Struct,
-    Module,
+    Struct, // Rust structs, TS/JS and Python classes, Go struct and interface types
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -23,34 +22,26 @@ pub struct Unit {
     pub kind: UnitKind,
     pub file: PathBuf,
     pub span: Span,
-    pub reads: Vec<String>,
-    pub writes: Vec<String>,
+    /// Calls as the source names them, or as unit ids where the extractor
+    /// could resolve them. The graph builder matches them to units.
     pub calls: Vec<String>,
-    pub tags: Vec<String>,
     /// Parent unit ID (for methods: the struct ID)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     /// Cognitive complexity (SonarSource formulation) — penalizes nesting depth
     #[serde(default)]
     pub cognitive_complexity: usize,
-    /// True when extraction was incomplete (e.g. compilation errors prevented
-    /// full analysis). Metrics derived from this unit may be inaccurate.
+    /// True when the unit contains a syntax error, so its metrics come from a
+    /// partly recovered parse tree.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub partial: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub enum EdgeKind {
-    Calls,
-    Reads,
-    Writes,
-}
-
+/// `from` calls `to`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Edge {
     pub from: String,
     pub to: String,
-    pub kind: EdgeKind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

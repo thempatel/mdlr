@@ -26,8 +26,7 @@ brew upgrade --cask mdlr
 ```
 
 Linux users download a tarball from the [latest GitHub Release](https://github.com/thempatel/mdlr/releases/latest)
-(Homebrew casks are macOS-only). Each tarball contains both the `mdlr` binary and
-its `mdlr-extract-go` sibling — keep them together in the same directory.
+(Homebrew casks are macOS-only). Each tarball contains the single `mdlr` binary.
 
 | OS    | Arch   | libc  | Install                                   |
 | ----- | ------ | ----- | ----------------------------------------- |
@@ -46,20 +45,20 @@ its `mdlr-extract-go` sibling — keep them together in the same directory.
 
 `mdlr prompt` prints a markdown brief that walks the agent through running `mdlr check`, reading the ranked output, picking the worst offenders, and verifying its fixes. The agent works the list from there — you just review the diffs.
 
-On a feature branch `mdlr check` analyzes only the files you've changed vs. `main`. On `main`/`master` it analyzes the whole repo. The first run extracts everything; later runs reuse a cache in `.mdlr/` and only re-extract files that changed.
+On a feature branch `mdlr check` analyzes only the files you've changed vs. `main`. On `main`/`master` it analyzes the whole repo. Every run parses all source files from scratch (with tree-sitter, in parallel), so there is no cache to keep in sync.
 
 If you want to see what the agent will be working with, run it yourself:
 
 ```
-$ mdlr check -k 6 --pretty crates/mdlr-extract-rust
-scope: path /path/to/mdlr/crates/mdlr-extract-rust
-metric         symbol                                                       value  bucket
-function_size  mdlr_extract_rust::extract                                   108    poor
-cognitive      mdlr_extract_rust::cognitive::CognitiveVisitor::visit_if     24     poor
-cognitive      mdlr_extract_rust::field_access::is_param_expr               15     poor
-cognitive      mdlr_extract_rust::field_access::is_self_expr                15     poor
-cognitive      mdlr_extract_rust::cognitive::CognitiveVisitor::visit_match  14     fair
-cognitive      mdlr_extract_rust::extract                                   13     fair
+$ mdlr check -k 6 --pretty crates/mdlr-extract/src/lang/rust
+scope: path /path/to/mdlr/crates/mdlr-extract/src/lang/rust
+metric     symbol                                            value  bucket
+cognitive  mdlr_extract::lang::rust::cognitive::walk_expr    49     critical
+cognitive  mdlr_extract::lang::rust::project::Project::new   40     critical
+cognitive  mdlr_extract::lang::rust::cargo::package_targets  37     critical
+cognitive  mdlr_extract::lang::rust::macros::match_one       35     critical
+cognitive  mdlr_extract::lang::rust::macros::transcribe      33     critical
+cognitive  mdlr_extract::lang::rust::calls::generics         30     critical
 ```
 
 Each row is a refactor candidate: the metric that flagged it, the fully-qualified symbol, the measured value, and a severity bucket.
@@ -106,13 +105,9 @@ mdlr ls src/metrics
 mdlr get "mdlr::check::handle_check"
 ```
 
-### Cache
+### The `.mdlr/` folder
 
-Analysis results are cached in `.mdlr/` at the project root. Add it to your `.gitignore`:
-
-```
-.mdlr/
-```
+`.mdlr/` at the project root holds your settings: `config.yaml` (see below) and `ignores.json` (written by `mdlr ignore`). Commit it so everyone gets the same thresholds and ignores. `mdlr` writes nothing else there; a `.mdlr/cache/` folder left by older versions can be deleted.
 
 ## Configuration
 
@@ -154,6 +149,7 @@ Use the canonical names from `mdlr metrics ls`. See [Configuration](reference/co
 
 - [Overview](metrics/overview.md) — summary of every metric and bucket labels
 - [Function Size](metrics/function-size.md) — lines per function, plus tiny single-caller pass-throughs
+- [Duplication](metrics/duplication.md) — share of a unit's lines copied elsewhere in the project
 - [Cognitive Complexity](metrics/cognitive-complexity.md) — nesting-aware complexity metric
 - [Line Coverage](metrics/line-coverage.md) — per-function test coverage from LCOV
 - [Uncovered Branches](metrics/uncov-branches.md) — per-function untaken branches from LCOV
@@ -161,6 +157,7 @@ Use the canonical names from `mdlr metrics ls`. See [Configuration](reference/co
 ### Reference
 
 - [CLI Commands](reference/cli.md)
+- [Languages](reference/languages.md)
 - [Configuration](reference/config.md)
 - [Releasing](reference/releasing.md)
 

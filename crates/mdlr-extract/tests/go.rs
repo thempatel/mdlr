@@ -1,0 +1,590 @@
+use mdlr_core::{Unit, UnitKind};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A Go module in a fresh temporary directory, removed on drop.
+struct Project {
+    root: PathBuf,
+}
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "mdlr-extract-go-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut all = vec![("go.mod", "module example.com/m\n\ngo 1.22\n")];
+        all.extend_from_slice(files);
+        for (path, text) in all {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        Self { root }
+    }
+
+    fn units(&self) -> Vec<Unit> {
+        let files = mdlr_extract::project_files(&self.root);
+        mdlr_extract::extract(&self.root, &files)
+            .into_iter()
+            .flat_map(|f| f.units)
+            .collect()
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn unit<'a>(units: &'a [Unit], id: &str) -> &'a Unit {
+    units.iter().find(|u| u.id == id).unwrap_or_else(|| {
+        let ids: Vec<_> = units.iter().map(|u| &u.id).collect();
+        panic!("no unit {id}; units: {ids:?}")
+    })
+}
+
+fn ids(units: &[Unit]) -> Vec<&str> {
+    let mut ids: Vec<_> = units.iter().map(|u| u.id.as_str()).collect();
+    ids.sort();
+    ids
+}
+
+fn cognitive(body: &str) -> usize {
+    let src = format!(
+        "package main\n\nfunc f(x int, xs []int, ch chan int) int {{\n{body}\n}}\n"
+    );
+    let p = Project::new(&[("main.go", &src)]);
+    unit(&p.units(), "main.go::f").cognitive_complexity
+}
+
+#[test]
+fn functions_structs_and_methods() {
+    let p = Project::new(&[(
+        "server.go",
+        "package main
+
+// Server serves.
+type Server struct {
+	port int
+}
+
+type Reader interface {
+	Read(p []byte) (n int, err error)
+}
+
+type Port int
+
+func (s *Server) Start() error {
+	return nil
+}
+
+func (Server) Stop() {}
+
+func (p Port) Valid() bool { return p > 0 }
+
+func main() {
+	add(1, 2)
+}
+
+func add(a, b int) int {
+	return a + b
+}
+",
+    )]);
+    let units = p.units();
+    assert_eq!(
+        ids(&units),
+        [
+            "server.go::Port::Valid",
+            "server.go::Reader",
+            "server.go::Server",
+            "server.go::Server::Start",
+            "server.go::Server::Stop",
+            "server.go::add",
+            "server.go::main",
+        ]
+    );
+    let server = unit(&units, "server.go::Server");
+    assert_eq!(server.kind, UnitKind::Struct);
+    assert_eq!((server.span.start_line, server.span.end_line), (4, 6));
+    assert_eq!(unit(&units, "server.go::Reader").kind, UnitKind::Struct);
+
+    let start = unit(&units, "server.go::Server::Start");
+    assert_eq!(start.kind, UnitKind::Method);
+    assert_eq!(start.parent.as_deref(), Some("server.go::Server"));
+    assert_eq!((start.span.start_line, start.span.end_line), (14, 16));
+    let valid = unit(&units, "server.go::Port::Valid");
+    assert_eq!(valid.parent.as_deref(), Some("server.go::Port"));
+
+    let main = unit(&units, "server.go::main");
+    assert_eq!(main.kind, UnitKind::Function);
+    assert_eq!(main.calls, ["server.go::add"]);
+}
+
+#[test]
+fn method_parent_is_in_the_method_file() {
+    let p = Project::new(&[
+        ("a.go", "package a\n\ntype T struct{}\n"),
+        ("b.go", "package a\n\nfunc (t *T) M() {}\n"),
+    ]);
+    let units = p.units();
+    assert_eq!(unit(&units, "b.go::T::M").parent.as_deref(), Some("b.go::T"));
+}
+
+#[test]
+fn generic_receivers() {
+    let p = Project::new(&[(
+        "g.go",
+        "package g
+
+type List[T any] struct{ items []T }
+
+type Pair[K comparable, V any] struct{}
+
+func (l *List[T]) Len() int { return len(l.items) }
+
+func (p Pair[K, V]) Key() {}
+",
+    )]);
+    let units = p.units();
+    assert_eq!(ids(&units), ["g.go::List", "g.go::List::Len", "g.go::Pair"]);
+}
+
+#[test]
+fn init_functions_are_numbered() {
+    let p = Project::new(&[(
+        "inits.go",
+        "package main\n\nfunc init() {}\n\nfunc init() {}\n\nfunc init() {}\n",
+    )]);
+    assert_eq!(
+        ids(&p.units()),
+        ["inits.go::init", "inits.go::init_1", "inits.go::init_2"]
+    );
+}
+
+#[test]
+fn files_the_go_tool_does_not_build_are_skipped() {
+    let other_os = if cfg!(windows) { "linux" } else { "windows" };
+    let tagged = format!("lib_{other_os}.go");
+    let p = Project::new(&[
+        ("lib.go", "package lib\n\nfunc Lib() {}\n"),
+        ("lib_test.go", "package lib\n\nfunc TestLib() {}\n"),
+        ("gen.pb.go", "package lib\n\nfunc Generated() {}\n"),
+        ("zz_gen.go", "package lib\n\nfunc Gen() {}\n"),
+        (
+            "marked.go",
+            "// Code generated by tool. DO NOT EDIT.\n\npackage lib\n\nfunc Marked() {}\n",
+        ),
+        (
+            "ignored.go",
+            "//go:build ignore\n\npackage main\n\nfunc main() {}\n",
+        ),
+        (&tagged, "package lib\n\nfunc Other() {}\n"),
+        ("_hidden.go", "package lib\n\nfunc Hidden() {}\n"),
+        ("testdata/x.go", "package x\n\nfunc X() {}\n"),
+        ("vendor/v/v.go", "package v\n\nfunc V() {}\n"),
+        ("_tools/t.go", "package t\n\nfunc T() {}\n"),
+        ("sub/go.mod", "module example.com/sub\n"),
+        ("sub/s.go", "package sub\n\nfunc S() {}\n"),
+        ("pkg/p.go", "//go:build !ignore\n\npackage pkg\n\nfunc P() {}\n"),
+    ]);
+    assert_eq!(ids(&p.units()), ["lib.go::Lib", "pkg/p.go::P"]);
+}
+
+#[test]
+fn cgo_files_are_extracted() {
+    let p = Project::new(&[(
+        "native.go",
+        "package main
+
+// static int twice(int x) { return 2 * x; }
+import \"C\"
+
+func twice(x int) int {
+	if x < 0 {
+		return 0
+	}
+	return int(C.twice(C.int(x)))
+}
+",
+    )]);
+    let units = p.units();
+    let f = unit(&units, "native.go::twice");
+    assert_eq!((f.span.start_line, f.span.end_line), (6, 11));
+    assert_eq!(f.cognitive_complexity, 1);
+}
+
+#[test]
+fn cognitive_nesting_and_else() {
+    // for +1, if +2 (nesting 1), if +3 (nesting 2), else +1.
+    let body = "total := 0
+	for _, item := range xs {
+		if item > 0 {
+			if item > 100 {
+				total += item * 2
+			} else {
+				total += item
+			}
+		}
+	}
+	return total";
+    assert_eq!(cognitive(body), 7);
+}
+
+#[test]
+fn cognitive_else_if_pays_its_nesting() {
+    let body = "for {
+		if x == 1 {
+		} else if x == 2 {
+		} else {
+		}
+	}
+	return 0";
+    // for +1; if +2; else if +2 (nesting 1); else +1.
+    assert_eq!(cognitive(body), 6);
+}
+
+#[test]
+fn cognitive_logical_operators_and_conditions() {
+    // if +1, `&&` +1, `||` +1; the `for` condition's `&&` +1.
+    assert_eq!(
+        cognitive(
+            "if x > 0 && x < 9 || x == 20 {\n\t}\n\tfor x > 0 && x < 3 {\n\t}\n\treturn 0"
+        ),
+        5
+    );
+}
+
+#[test]
+fn cognitive_switches_and_select() {
+    let body = "switch x {
+	case 1:
+		if x > 0 {
+		}
+	default:
+	}
+	var v interface{} = x
+	switch v.(type) {
+	case int:
+	}
+	select {
+	case <-ch:
+		for {
+		}
+	default:
+	}
+	return 0";
+    // switch +1, if +2, type switch +1, select +1, for +2.
+    assert_eq!(cognitive(body), 7);
+}
+
+#[test]
+fn cognitive_closures_fold_in_at_current_nesting() {
+    let body = "f := func() {
+		if x > 0 {
+		}
+	}
+	if x > 1 {
+		g := func() {
+			if x > 2 {
+			}
+		}
+		g()
+	}
+	f()
+	return 0";
+    // if in closure +1; if +1; if in closure inside if +2.
+    assert_eq!(cognitive(body), 4);
+}
+
+#[test]
+fn cognitive_skips_initializers_ranges_and_deferred_callees() {
+    let body = "if y := x > 0 && x < 3; y {
+	}
+	for i := 0; i < 3 && x > 0; i++ {
+	}
+	defer func() {
+		if x > 0 {
+		}
+	}()
+	go work(func() {
+		if x > 0 {
+		}
+	})
+	return 0";
+    // if +1 (initializer `&&` not counted); for +1 and its condition `&&`
+    // +1; the deferred closure is not visited; the `go` argument closure's
+    // if +1.
+    assert_eq!(cognitive(&format!("{body}\n}}\n\nfunc work(f func()) {{")), 4);
+}
+
+#[test]
+fn calls_resolve_across_files_and_packages() {
+    let p = Project::new(&[
+        (
+            "main.go",
+            "package main
+
+import (
+	\"fmt\"
+	cfg \"example.com/m/internal/config\"
+	\"example.com/m/internal/proxy\"
+)
+
+func main() {
+	c := cfg.Load()
+	c.Save()
+	p := proxy.New(c)
+	p.Start()
+	defer p.Stop()
+	helper()
+	fmt.Println(len(\"x\"))
+	run(cfg.Mode(1))
+}
+",
+        ),
+        (
+            "helpers.go",
+            "package main\n\nfunc helper() {}\n\nfunc run(m interface{}) {}\n",
+        ),
+        (
+            "internal/config/config.go",
+            "package config
+
+type Mode int
+
+type Config struct{}
+
+func Load() *Config { return &Config{} }
+",
+        ),
+        (
+            "internal/config/save.go",
+            "package config\n\nfunc (c *Config) Save() {}\n",
+        ),
+        (
+            "internal/proxy/proxy.go",
+            "package proxy
+
+import \"example.com/m/internal/config\"
+
+type Proxy struct{ cfg *config.Config }
+
+func New(c *config.Config) *Proxy { return &Proxy{cfg: c} }
+
+func (p *Proxy) Start() { p.cfg.Save() }
+
+func (p *Proxy) Stop() {}
+",
+        ),
+    ]);
+    let units = p.units();
+    assert_eq!(
+        unit(&units, "main.go::main").calls,
+        [
+            "internal/config/config.go::Load",
+            "internal/config/save.go::Config::Save",
+            "internal/proxy/proxy.go::New",
+            "internal/proxy/proxy.go::Proxy::Start",
+            "internal/proxy/proxy.go::Proxy::Stop",
+            "helpers.go::helper",
+            "len",
+            "helpers.go::run",
+            "Mode",
+        ]
+    );
+    assert_eq!(
+        unit(&units, "internal/proxy/proxy.go::Proxy::Start").calls,
+        ["internal/config/save.go::Config::Save"]
+    );
+}
+
+#[test]
+fn calls_follow_local_types() {
+    let p = Project::new(&[(
+        "t.go",
+        "package t
+
+type Base struct{}
+
+func (b *Base) Hello() {}
+
+type Item struct{ Base }
+
+func (i Item) Name() string { return \"\" }
+
+type Store struct {
+	items  []*Item
+	byName map[string]Item
+	hook   func() *Item
+}
+
+func NewStore() (*Store, error) { return &Store{}, nil }
+
+func (s *Store) First() *Item { return s.items[0] }
+
+type Namer interface{ Name() string }
+
+func use(n Namer, ns ...Item) {
+	s, err := NewStore()
+	_ = err
+	s.First().Name()
+	for _, it := range s.items {
+		it.Hello()
+	}
+	s.byName[\"a\"].Name()
+	var other Store
+	other.hook().Name()
+	lit := &Item{}
+	lit.Name()
+	n.Name()
+	ns[0].Name()
+	switch v := n.(type) {
+	case *Item:
+		v.Hello()
+	}
+}
+",
+    )]);
+    let units = p.units();
+    // An outer call is recorded before the calls in its receiver.
+    assert_eq!(
+        unit(&units, "t.go::use").calls,
+        [
+            "t.go::NewStore",
+            "t.go::Item::Name",
+            "t.go::Store::First",
+            "t.go::Base::Hello",
+            "hook",
+        ]
+    );
+}
+
+#[test]
+fn package_variables_carry_their_initializer_types() {
+    let p = Project::new(&[
+        (
+            "style/style.go",
+            "package style
+
+type TextStyle struct{}
+
+func New() TextStyle { return TextStyle{} }
+
+func (t TextStyle) Bold() TextStyle { return t }
+
+func (t TextStyle) Sprint(s string) string { return s }
+
+var (
+	Green = New().Bold()
+	Plain TextStyle
+)
+",
+        ),
+        (
+            "main.go",
+            "package main
+
+import \"example.com/m/style\"
+
+var title = style.Green
+
+func main() {
+	style.Green.Sprint(\"a\")
+	title.Bold()
+	style.Plain.Sprint(\"b\")
+}
+",
+        ),
+    ]);
+    let units = p.units();
+    assert_eq!(
+        unit(&units, "main.go::main").calls,
+        [
+            "style/style.go::TextStyle::Sprint",
+            "style/style.go::TextStyle::Bold"
+        ]
+    );
+}
+
+#[test]
+fn dot_imports() {
+    let p = Project::new(&[
+        (
+            "lib/lib.go",
+            "package lib\n\ntype Driver struct{}\n\nfunc (d *Driver) Go() {}\n\nfunc Helper() {}\n",
+        ),
+        (
+            "main.go",
+            "package main\n\nimport . \"example.com/m/lib\"\n\nfunc run(d *Driver) {\n\tHelper()\n\td.Go()\n}\n",
+        ),
+    ]);
+    let units = p.units();
+    assert_eq!(
+        unit(&units, "main.go::run").calls,
+        ["lib/lib.go::Helper", "lib/lib.go::Driver::Go"]
+    );
+}
+
+#[test]
+fn go_and_defer_visit_only_call_arguments() {
+    let p = Project::new(&[(
+        "async.go",
+        "package main
+
+func cleanup(x int) {}
+func work() {}
+func value() int { return 0 }
+func inner() {}
+
+func asyncFunc() {
+	defer cleanup(value())
+	go work()
+	go func() {
+		inner()
+	}()
+}
+",
+    )]);
+    let units = p.units();
+    assert_eq!(
+        unit(&units, "async.go::asyncFunc").calls,
+        ["async.go::cleanup", "async.go::value", "async.go::work"]
+    );
+}
+
+#[test]
+fn locals_shadow_functions_and_imports() {
+    let p = Project::new(&[(
+        "s.go",
+        "package main
+
+import \"strings\"
+
+func helper() {}
+
+func f() {
+	helper := func() {}
+	helper()
+	strings := []string{}
+	_ = strings
+}
+
+func g(strings fake) {
+	strings.Split()
+}
+
+type fake struct{}
+
+func (fake) Split() {}
+",
+    )]);
+    let units = p.units();
+    assert_eq!(unit(&units, "s.go::f").calls, ["helper"]);
+    assert_eq!(unit(&units, "s.go::g").calls, ["s.go::fake::Split"]);
+}

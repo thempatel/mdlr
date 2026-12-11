@@ -1,17 +1,16 @@
 # GoReleaser config for mdlr. Released from a laptop, no CI — see RELEASING.md.
 #
-# Ships two binaries per platform in one archive: `mdlr` (Rust) and
-# `mdlr-extract-go` (Go). They MUST travel together — at runtime `mdlr` finds
-# `mdlr-extract-go` as a sibling in its own directory (extraction.rs).
+# Ships one binary per platform: `mdlr` (Rust).
 #
 # Distribution:
 #   - macOS  -> Homebrew Cask (thempatel/homebrew-tap)
 #   - Linux  -> GitHub Release tarballs, for manual install or mise/aqua/etc.
 #              glibc + static-musl, x86_64 + arm64.
 #
-# The Rust binary is cross-compiled with cargo-zigbuild (zig); the Go binary
-# with the native toolchain. Requires `ulimit -n 65536` (the ~250-rlib link step
-# overruns macOS's default fd limit) — set it in the shell that runs goreleaser.
+# The binary is cross-compiled with cargo-zigbuild (zig), which also compiles
+# the tree-sitter grammars' C sources. Requires `ulimit -n 65536` (the
+# ~250-rlib link step overruns macOS's default fd limit) — set it in the shell
+# that runs goreleaser.
 version: 2
 
 project_name: mdlr
@@ -64,43 +63,19 @@ builds:
     env:
       - "MDLR_VERSION={{ .Version }}"
 
-  # --- Go extractor. Pure Go (no cgo); a static linux binary runs on both glibc
-  #     and musl, so one linux build feeds both linux archives. ---
-  - id: go-macos
-    builder: go
-    binary: mdlr-extract-go
-    main: .
-    dir: tools/mdlr-extract-go
-    env:
-      - CGO_ENABLED=0
-    goos: [darwin]
-    goarch: [amd64, arm64]
-    mod_timestamp: "{{ .CommitTimestamp }}"
-
-  - id: go-linux
-    builder: go
-    binary: mdlr-extract-go
-    main: .
-    dir: tools/mdlr-extract-go
-    env:
-      - CGO_ENABLED=0
-    goos: [linux]
-    goarch: [amd64, arm64]
-    mod_timestamp: "{{ .CommitTimestamp }}"
-
 archives:
   # macOS: consumed by the Homebrew cask.
   - id: macos
-    ids: [mdlr-macos, go-macos]
+    ids: [mdlr-macos]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
   # Linux glibc: manual / mise / aqua install from the GitHub Release.
   - id: linux
-    ids: [mdlr-linux, go-linux]
+    ids: [mdlr-linux]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
   # Linux static musl (Alpine/distroless). Suffix avoids colliding with glibc,
   # which shares the same os/arch.
   - id: linux-musl
-    ids: [mdlr-musl, go-linux]
+    ids: [mdlr-musl]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}_musl"
 
 homebrew_casks:
@@ -108,15 +83,14 @@ homebrew_casks:
     ids: [macos] # macOS only; Linux installs come from the Release tarballs
     binaries:
       - mdlr
-      - mdlr-extract-go
     repository:
       owner: thempatel
       name: homebrew-tap
     homepage: "https://github.com/thempatel/mdlr"
     description: "Polyglot code-analysis tool that builds a graph of source-level units and computes structural metrics"
     license: "MIT"
-    # The binaries are ad-hoc signed, not Apple-notarized, so Gatekeeper otherwise
-    # blocks them with "Apple could not verify ... may be malware". Strip the
+    # The binary is ad-hoc signed, not Apple-notarized, so Gatekeeper otherwise
+    # blocks it with "Apple could not verify ... may be malware". Strip the
     # download quarantine attribute on install. (Raw-tarball users, who don't go
     # through brew, still need to run `xattr -dr com.apple.quarantine` themselves.)
     hooks:
@@ -124,7 +98,6 @@ homebrew_casks:
         install: |
           if OS.mac?
             system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/mdlr"]
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/mdlr-extract-go"]
           end
 
 checksum:

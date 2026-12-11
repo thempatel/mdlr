@@ -11,9 +11,9 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 use std::collections::BTreeSet;
 
-use crate::check::{CheckContext, run_extractors};
+use crate::check::CheckContext;
 use crate::check_scope::{
-    CheckFilter, describe_scope, load_filtered_units, resolve_check_filter,
+    CheckFilter, describe_scope, resolve_check_filter, select_units,
 };
 use crate::cli::OutputFormat;
 use mdlr_core::Graph;
@@ -114,26 +114,24 @@ pub fn handle_impact(
         target.as_deref(),
         false,
         &ctx.cwd,
-        ctx.store.root(),
+        ctx.project.root(),
     )?;
 
-    run_extractors(&ctx, &ctx.progress);
-    let spinner = ctx.progress.start_spinner("Loading cache");
-    // Every unit is loaded (non-diff filters would drop callers outside the
+    let files = ctx.extract();
+    // Every unit is kept (non-diff filters would drop callers outside the
     // target); diff mode also returns its Changed Units.
     let load_filter = match &filter {
         CheckFilter::Diff(_) => &filter,
         _ => &CheckFilter::None,
     };
-    let (_, units, scope) =
-        load_filtered_units(&ctx.store, load_filter, None, ctx.generation_id)?;
-    spinner.finish();
+    let (units, scope) =
+        select_units(files, ctx.project.root(), load_filter, None);
     let graph = mdlr_core::build(units);
 
     let (changed, diff_files) = match &scope {
         Some(s) => (s.unit_ids.iter().cloned().collect(), s.files.clone()),
         None => {
-            let ids = select_target(&filter, &graph, ctx.store.root())?;
+            let ids = select_target(&filter, &graph, ctx.project.root())?;
             let files = graph
                 .units
                 .iter()

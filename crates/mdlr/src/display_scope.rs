@@ -30,6 +30,9 @@ pub(crate) fn apply(computed: &mut ComputedMetrics, scope: &DisplayScope) {
     for dm in [&mut c.size, &mut c.cognitive] {
         dm.retain_ids(units);
     }
+    if let Some(dup) = computed.duplication.as_mut() {
+        dup.retain_ids(units);
+    }
 
     if let Some(cov) = computed.coverage.as_mut() {
         cov.line_cov.retain_ids(units);

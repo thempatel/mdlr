@@ -1,8 +1,10 @@
 //! Metric row collection for CLI output.
 
-use crate::cache::Ignores;
 use crate::config::{Bucket, Config, MetricThresholds, TwoSidedThresholds};
-use mdlr_metrics::{ComplexityMetrics, CoverageMetrics, SortDirection};
+use crate::ignores_store::Ignores;
+use mdlr_metrics::{
+    ComplexityMetrics, CoverageMetrics, DistributionMetrics, SortDirection,
+};
 use std::collections::HashMap;
 
 /// A metric row: (metric_name, symbol, value, bucket)
@@ -36,6 +38,8 @@ pub struct MetricsBundle<'a> {
     pub complexity: &'a ComplexityMetrics,
     /// Incoming call-graph edges per unit id; feeds `function_size`'s low side.
     pub caller_counts: &'a HashMap<String, usize>,
+    /// Absent when `duplication_pct` is disabled.
+    pub duplication: Option<&'a DistributionMetrics>,
     /// Present iff the user passed `--cov`.
     pub coverage: Option<&'a CoverageMetrics>,
 }
@@ -88,7 +92,7 @@ impl IntMetricSpec<'_> {
 
     fn format_value(&self, value: usize) -> String {
         match self.name {
-            "line_cov" => format!("{value}%"),
+            "line_cov" | "duplication_pct" => format!("{value}%"),
             _ => value.to_string(),
         }
     }
@@ -198,6 +202,15 @@ impl<'a> MetricSpecs<'a> {
             boring_threshold: 1,
             direction: SortDirection::Desc,
         }];
+        if let Some(dup) = m.duplication {
+            int_specs.push(IntMetricSpec {
+                name: "duplication_pct",
+                distribution: &dup.distribution,
+                thresholds: th["duplication_pct"].clone(),
+                boring_threshold: 0,
+                direction: SortDirection::Desc,
+            });
+        }
         if let Some(cov) = m.coverage {
             int_specs.extend(coverage_specs(cov, &th));
         }
@@ -231,8 +244,13 @@ impl<'a> MetricSpecs<'a> {
     }
 }
 
-const METRIC_ORDER: &[&str] =
-    &["function_size", "cognitive", "line_cov", "uncov_branches"];
+const METRIC_ORDER: &[&str] = &[
+    "function_size",
+    "cognitive",
+    "duplication_pct",
+    "line_cov",
+    "uncov_branches",
+];
 
 /// Sort scored rows by severity, break ties on coverage, apply the limit, then
 /// group by metric in canonical order.

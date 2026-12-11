@@ -2,7 +2,6 @@
 
 use anyhow::{Result, bail};
 
-use crate::cache::CacheStore;
 use crate::cli::MetricsCommand;
 use crate::config;
 use crate::find_project_root;
@@ -17,6 +16,10 @@ const METRIC_DESCRIPTIONS: &[(&str, &str)] = &[
     (
         "cognitive",
         "Cognitive complexity of a function. Penalizes nesting depth — a branch inside a loop inside a branch costs more than three flat branches. High values indicate code that is hard to understand.",
+    ),
+    (
+        "duplication_pct",
+        "Percentage of a unit's lines that are part of a block copied elsewhere in the project (copy-paste detection on normalized tokens: renamed identifiers and changed literals still match). A unit counts only the part of a copy inside it, and only when that part is at least `cpd.min_tokens` tokens (default 50), so short look-alike functions such as constructors that only call `super()` are not flagged. Duplicated lines go to the innermost unit containing them. High values indicate copy-pasted code that should become a shared function.",
     ),
     (
         "line_cov",
@@ -35,9 +38,7 @@ pub fn handle_metrics(
     // Load config (if any) so we can flag disabled metrics. Falls back to
     // defaults when run outside a project.
     let root = find_project_root(Path::new("."), explicit_root);
-    let config = CacheStore::open(&root)
-        .and_then(|s| config::load_from_dir(s.root()))
-        .unwrap_or_default();
+    let config = config::load_from_dir(&root).unwrap_or_default();
 
     match command {
         MetricsCommand::Ls => {

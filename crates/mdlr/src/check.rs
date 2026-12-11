@@ -2,26 +2,24 @@ use anyhow::{Result, bail};
 use std::env;
 use std::path::{Path, PathBuf};
 
-use crate::cache::CacheStore;
 use crate::cli::OutputFormat;
 use crate::config;
 use crate::display_scope::{self, DisplayScope};
-use crate::extraction::{
-    extract_go, extract_py, extract_rust, extract_ts, has_python_project,
-    has_ts_files,
-};
 use crate::find_project_root;
 use crate::progress::CheckProgress;
+use crate::project::Project;
 use crate::timing;
-use mdlr_core::{Graph, Unit, build_with_progress as build_graph};
+use mdlr_core::{Graph, Token, Unit, build_with_progress as build_graph};
+use mdlr_extract::FileUnits;
 use mdlr_metrics::{
-    ComplexityMetrics, CoverageMetrics, LcovData, caller_counts,
+    ComplexityMetrics, CoverageMetrics, DistributionMetrics, FileTokens,
+    LcovData, caller_counts, compute_duplication,
 };
 use std::collections::HashMap;
 
 pub(crate) use crate::check_scope::{CheckFilter, ScopeInfo};
 use crate::check_scope::{
-    load_filtered_units, resolve_check_filter, resolve_filter_dir,
+    resolve_check_filter, resolve_filter_dir, select_units,
 };
 
 /// Bundle of all computed metrics for a graph
@@ -31,18 +29,17 @@ pub(crate) struct ComputedMetrics {
     /// Incoming edges per unit id over the whole loaded graph. Not a reported
     /// metric: `function_size`'s low side reads it.
     pub(crate) caller_counts: HashMap<String, usize>,
+    /// `None` when `duplication_pct` is disabled.
+    pub(crate) duplication: Option<DistributionMetrics>,
     pub(crate) coverage: Option<CoverageMetrics>,
 }
 
 /// Context for the check command, bundling common resources
 pub(crate) struct CheckContext {
     pub(crate) cwd: std::path::PathBuf,
-    pub(crate) store: CacheStore,
+    pub(crate) project: Project,
     config: config::Config,
     pub(crate) progress: CheckProgress,
-    /// Generation ID (unix timestamp) shared across all extractors.
-    /// Cache entries with `cached_at < generation_id` are stale.
-    pub(crate) generation_id: u64,
 }
 
 impl CheckContext {
@@ -52,15 +49,18 @@ impl CheckContext {
     ) -> Result<Self> {
         let cwd = env::current_dir()?;
         let root = find_project_root(&cwd, explicit_root);
-        let store = CacheStore::open(&root)?;
-        let config = config::load_from_dir(store.root())?;
+        let project = Project::open(&root);
+        let config = config::load_from_dir(project.root())?;
         let progress = CheckProgress::new(quiet);
-        let generation_id = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        Ok(CheckContext { cwd, project, config, progress })
+    }
 
-        Ok(CheckContext { cwd, store, config, progress, generation_id })
+    /// Parse every source file in the project.
+    pub(crate) fn extract(&self) -> Vec<FileUnits> {
+        let spinner = self.progress.start_spinner("Parsing");
+        let files = self.project.extract();
+        spinner.finish();
+        files
     }
 }
 
@@ -74,7 +74,7 @@ fn resolve_scope(
         args.target.as_deref(),
         args.all,
         &ctx.cwd,
-        ctx.store.root(),
+        ctx.project.root(),
     )?;
     Ok((folder, filter))
 }
@@ -148,9 +148,33 @@ fn compute_coverage(
     Some(cov)
 }
 
+/// `duplication_pct` for `graph`'s units, with copies looked for across
+/// every file in `tokens`. `None` when the metric is disabled.
+fn compute_duplication_pct(
+    graph: &Graph,
+    tokens: &[(PathBuf, Vec<Token>)],
+    config: &config::Config,
+    progress: &CheckProgress,
+) -> Option<DistributionMetrics> {
+    if config.is_disabled("duplication_pct") {
+        return None;
+    }
+    let spinner = progress.start_spinner("Detecting duplicates");
+    let files: Vec<FileTokens> = tokens
+        .iter()
+        .map(|(path, tokens)| FileTokens { path, tokens })
+        .collect();
+    let duplication = tracing::info_span!("cpd").in_scope(|| {
+        compute_duplication(&files, &graph.units, config.cpd.min_tokens)
+    });
+    spinner.finish();
+    Some(duplication)
+}
+
 #[tracing::instrument(name = "compute_metrics", skip_all)]
 fn compute_all_metrics(
     units: Vec<Unit>,
+    tokens: &[(PathBuf, Vec<Token>)],
     config: &config::Config,
     progress: &CheckProgress,
     cov_files: &[PathBuf],
@@ -170,10 +194,12 @@ fn compute_all_metrics(
     let caller_counts = caller_counts(&graph);
     bar.finish();
 
+    let duplication =
+        compute_duplication_pct(&graph, tokens, config, progress);
     let coverage =
         compute_coverage(&graph, cov_files, repo_root, config, progress);
 
-    ComputedMetrics { graph, complexity, caller_counts, coverage }
+    ComputedMetrics { graph, complexity, caller_counts, duplication, coverage }
 }
 
 /// Set up timing instrumentation if requested, returns a printer to call after work is done.
@@ -190,48 +216,12 @@ fn setup_timing(enabled: bool) -> Option<timing::TimingPrinter> {
     Some(printer)
 }
 
-/// Load cache entries and collect units matching the filter.
-/// Entries with `cached_at < generation_id` are stale and skipped.
+/// Parse the project, select the units the filter keeps, and compute all
+/// metrics.
 ///
-/// In diff mode every unit is loaded (metrics need the full graph) and the
+/// In diff mode every unit is kept (metrics need the full graph) and the
 /// returned [`DisplayScope`] holds the Changed Units — those whose span
 /// overlaps a changed line.
-fn run_extractor(
-    name: &str,
-    progress: &CheckProgress,
-    f: impl FnOnce() -> Result<bool>,
-) {
-    let spinner = progress.start_spinner(name);
-    match f() {
-        Ok(true) => spinner.finish(),
-        Ok(false) => spinner.finish_warn("partial"),
-        Err(e) => {
-            spinner.finish_warn("failed");
-            eprintln!("Warning: {name} failed: {e:#}");
-        }
-    }
-}
-
-/// Run every language extractor whose project markers are present.
-pub(crate) fn run_extractors(ctx: &CheckContext, progress: &CheckProgress) {
-    let root = ctx.store.root();
-    type ExtractFn = fn(&CacheStore, u64) -> Result<bool>;
-    let extractors: [(&str, bool, ExtractFn); 4] = [
-        ("Extracting Rust", root.join("Cargo.toml").exists(), extract_rust),
-        ("Extracting TypeScript", has_ts_files(root), extract_ts),
-        ("Extracting Go", root.join("go.mod").exists(), extract_go),
-        ("Extracting Python", has_python_project(root), extract_py),
-    ];
-    for (name, detected, extract) in extractors {
-        if detected {
-            run_extractor(name, progress, || {
-                extract(&ctx.store, ctx.generation_id)
-            });
-        }
-    }
-}
-
-/// Extract, load, validate, and compute all metrics.
 fn extract_and_analyze(
     ctx: &CheckContext,
     filter: &CheckFilter,
@@ -239,12 +229,15 @@ fn extract_and_analyze(
     progress: &CheckProgress,
     cov_files: &[PathBuf],
 ) -> Result<(ComputedMetrics, usize, Option<DisplayScope>)> {
-    run_extractors(ctx, progress);
-
-    let spinner = progress.start_spinner("Loading cache");
-    let (entries, units, scope) =
-        load_filtered_units(&ctx.store, filter, folder, ctx.generation_id)?;
-    spinner.finish();
+    let mut files = ctx.extract();
+    let file_count = files.len();
+    // Copies are looked for across the whole project, whatever the filter.
+    let tokens: Vec<(PathBuf, Vec<Token>)> = files
+        .iter_mut()
+        .map(|f| (f.path.clone(), std::mem::take(&mut f.tokens)))
+        .collect();
+    let (units, scope) =
+        select_units(files, ctx.project.root(), filter, folder);
 
     if let CheckFilter::Symbol(symbol_id) = filter {
         if !units.iter().any(|u| u.id == *symbol_id) {
@@ -255,18 +248,18 @@ fn extract_and_analyze(
         }
     }
 
-    let entry_count = entries.len();
     let mut computed = compute_all_metrics(
         units,
+        &tokens,
         &ctx.config,
         progress,
         cov_files,
-        ctx.store.root(),
+        ctx.project.root(),
     );
     if let Some(scope) = &scope {
         display_scope::apply(&mut computed, scope);
     }
-    Ok((computed, entry_count, scope))
+    Ok((computed, file_count, scope))
 }
 
 /// Inputs for [`handle_check`], mirroring the CLI `check` subcommand plus the
@@ -289,7 +282,7 @@ pub fn handle_check(args: CheckArgs) -> Result<()> {
     let ctx = CheckContext::new(args.root.as_deref(), args.quiet)?;
     let (folder, filter) = resolve_scope(&args, &ctx)?;
 
-    let (computed, entry_count, scope) = extract_and_analyze(
+    let (computed, file_count, scope) = extract_and_analyze(
         &ctx,
         &filter,
         folder.as_deref(),
@@ -304,11 +297,11 @@ pub fn handle_check(args: CheckArgs) -> Result<()> {
             format: args.format,
             k: args.k,
             pretty: args.pretty,
-            entry_count,
+            file_count,
             filter: &filter,
             scope: scope.as_ref(),
         },
-        &ctx.store,
+        &ctx.project,
     );
 
     if let Some(printer) = printer {

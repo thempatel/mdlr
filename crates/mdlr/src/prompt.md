@@ -26,10 +26,10 @@ mdlr check -A -f src/metrics
 
 # Analyze a specific symbol by fully qualified crate name
 mdlr check "mdlr::handle_check"
-mdlr check "mdlr::cache::store::CacheStore"
+mdlr check "mdlr::project::Project"
 
-# Show more results per metric
-mdlr check -k 10
+# Show more rows (default 10, worst first across all metrics; -1 for all)
+mdlr check -k 25
 
 # Pretty print as aligned table
 mdlr check --pretty
@@ -56,6 +56,7 @@ mdlr metrics get cognitive
 
 - **function_size**: Lines of code in a function. Two-sided: high = hard to understand/test (split it); low (1-2 lines, flagged only when the function has exactly one caller) = a pass-through adding indirection without abstraction (inline it into its caller). Tiny functions with zero or multiple callers are never flagged — do not inline trait-required methods, public API accessors, or shared helpers
 - **cognitive**: Nesting-aware complexity. High = hard to understand (penalizes deep nesting)
+- **duplication_pct**: Share of a unit's lines copied from or to elsewhere in the project. High = copy-paste; extract the shared code into one function
 - **line_cov** (only with `--cov`): Per-function test coverage %. LOW = untested (lower is worse)
 - **uncov_branches** (only with `--cov` + BRDA): Per-function untaken branches. High = unexercised code paths
 
@@ -64,15 +65,15 @@ mdlr metrics get cognitive
 1. Run all unit tests.
    - **Optional**: run the test suite in coverage mode (e.g. `cargo llvm-cov --lcov --output-path lcov.info`, `coverage run --branch` + `coverage lcov`, `c8 --reporter=lcov`) and pass the resulting LCOV file to `mdlr check --cov <path>` in the next step. This adds `line_cov` and `uncov_branches` to the metrics output, and in text output ranks the least-covered unit first within each metric's severity bucket, so under-tested hot-spots reach the top of the list.
 2. Run `mdlr check` to identify modularity issues (add `--cov lcov.info` if you generated coverage in step 1)
-3. Focus on high-value opportunities (top of each metric)
+3. Focus on high-value opportunities (the top of the list: rows are sorted worst bucket first)
 4. Drill down with `mdlr check <symbol>` to get metrics for a specific unit
 5. Create a plan and consider alternatives before making changes
 6. Follow the plan to make the suggested improvements to the codebase
 7. Run `mdlr impact` and review every area it lists. For each area, write one line saying why your change reaches it, and say so plainly when you did not expect an area to be affected — then check that code. Also check each entry under `Gaps`: the graph cannot see all of their callers, so search for them yourself
-8. Ensure all existing tests continue to pass by running `cargo test`
+8. Ensure all existing tests continue to pass by running the project's test suite
 9. Update or add tests as needed to cover your changes
 10. If you add a new metric, CLI command, or language support, update the relevant documentation as specified in CLAUDE.md
-11. **Commit your changes** (see Final Step below)
+11. **Commit your changes**
 
 ## Important: Choose the Best Fix
 

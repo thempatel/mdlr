@@ -12,7 +12,6 @@ const GAP_PARTIAL: &str =
     "extraction was incomplete for this unit: callers may be missing";
 const GAP_TYPE: &str =
     "struct: code that uses the type (not through calls) is not traced";
-const GAP_MODULE: &str = "module: top-level code is not traced";
 
 /// Build the impact report for `changed` unit IDs. `diff_files` holds the
 /// unit `file` strings that count as part of the change.
@@ -43,8 +42,8 @@ pub(super) fn compute_impact(
 }
 
 /// The changed functions and methods to trace, and a gap for each changed
-/// struct or module. Those aren't call targets in practice; tracing them would
-/// only add one-unit areas.
+/// struct. Structs aren't call targets in practice; tracing them would only
+/// add one-unit areas.
 fn split_changed<'a>(
     index: &CallIndex<'a>,
     changed: &BTreeSet<String>,
@@ -56,9 +55,6 @@ fn split_changed<'a>(
         match unit.kind {
             UnitKind::Struct => {
                 gaps.push(Gap { id: id.clone(), reason: GAP_TYPE })
-            }
-            UnitKind::Module => {
-                gaps.push(Gap { id: id.clone(), reason: GAP_MODULE })
             }
             UnitKind::Function | UnitKind::Method => {
                 starts.push(unit.id.as_str())
@@ -169,7 +165,7 @@ fn new_area(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mdlr_core::{Edge, EdgeKind, Span, Unit};
+    use mdlr_core::{Edge, Span, Unit};
     use std::path::PathBuf;
 
     fn unit(id: &str, kind: UnitKind, file: &str) -> Unit {
@@ -183,10 +179,7 @@ mod tests {
                 end_line: 2,
                 end_col: 0,
             },
-            reads: vec![],
-            writes: vec![],
             calls: vec![],
-            tags: vec![],
             parent: None,
             cognitive_complexity: 0,
             partial: false,
@@ -198,11 +191,7 @@ mod tests {
             units,
             edges: calls
                 .iter()
-                .map(|(f, t)| Edge {
-                    from: f.to_string(),
-                    to: t.to_string(),
-                    kind: EdgeKind::Calls,
-                })
+                .map(|(f, t)| Edge { from: f.to_string(), to: t.to_string() })
                 .collect(),
         }
     }

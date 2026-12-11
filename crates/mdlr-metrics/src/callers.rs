@@ -16,7 +16,7 @@ pub fn caller_counts(graph: &Graph) -> HashMap<String, usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mdlr_core::{Edge, EdgeKind, Span, Unit, UnitKind};
+    use mdlr_core::{Edge, Span, Unit, UnitKind};
     use std::path::PathBuf;
 
     fn make_unit(id: &str) -> Unit {
@@ -30,10 +30,7 @@ mod tests {
                 end_line: 1,
                 end_col: 0,
             },
-            reads: vec![],
-            writes: vec![],
             calls: vec![],
-            tags: vec![],
             parent: None,
             cognitive_complexity: 0,
             partial: false,
@@ -41,11 +38,7 @@ mod tests {
     }
 
     fn call(from: &str, to: &str) -> Edge {
-        Edge {
-            from: from.to_string(),
-            to: to.to_string(),
-            kind: EdgeKind::Calls,
-        }
+        Edge { from: from.to_string(), to: to.to_string() }
     }
 
     #[test]

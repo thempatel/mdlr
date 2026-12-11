@@ -14,31 +14,25 @@ The key insight: cyclomatic complexity treats all branches equally, but nested b
 
 ## Scoring Rules
 
-### Increments (+1 each)
+In every language:
 
-- `if`, `else if`, `else`
-- `match` / `switch` (the whole statement, not per-arm)
-- `for`, `while`, `loop`
-- `catch` / `?` (try operator)
-- `&&` / `||` (logical operators)
-- `break` / `continue` to a label
-
-### Nesting penalty (+nesting_depth)
-
-Applied in addition to the +1 increment for:
-
-- `if`, `match` / `switch`
-- `for`, `while`, `loop`
-- Ternary expressions
-
-Closures/lambdas increase the nesting depth for their body but don't add to the score themselves.
-
-### Not counted
-
-- `else` in an `else if` chain (the `if` already counted)
-- Desugared match expressions (e.g., `for` loop desugaring)
+- `if`, `match` / `switch` (the whole statement, not each arm), and loops add **1 + the current nesting depth**
+- a plain `else` adds 1
+- each `&&` / `||` (`and` / `or` in Python) adds 1
+- the body of a branch, arm or loop is one level deeper than the statement; its condition is not
 
 The cost of a construct = `1 (inherent) + nesting_depth (structural penalty)`.
+
+The languages differ in a few places:
+
+| | Rust | TypeScript / JS | Python | Go |
+|---|---|---|---|---|
+| Also scores 1 + nesting | — | ternary, `catch` | conditional expression, each `except` | type switch, `select` |
+| `else if` / `elif` | 1 + nesting | the inner `if` scores at the first `if`'s depth | 1 | 1 + nesting |
+| Closures / lambdas | body one level deeper | not counted toward the unit | body one level deeper | counted at the current depth |
+| Not walked | macro arguments | — | — | `if`/`switch` initializers, `for` init and post clauses |
+
+A function declared inside a function body (`function f() {}`, `def f():`, `fn f() {}`) adds nothing to the enclosing function's score. In TypeScript and Python it is a unit with its own score; in Rust it is not analyzed.
 
 ## Thresholds
 
@@ -71,7 +65,6 @@ fn process(items: &[Item]) -> Result<()> {     // nesting = 0
     Ok(())
 }
 // Cognitive complexity: 1 + 2 + 3 + 4 + 1 = 11
-// Cyclomatic complexity: 5 (for + if + match(2 arms) + if)
 ```
 
 ## When to Act
