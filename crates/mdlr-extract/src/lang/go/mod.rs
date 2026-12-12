@@ -21,6 +21,7 @@ mod project;
 
 use super::{Language, SourceFile};
 use crate::syntax::{new_unit, text};
+use crate::tokens::TokenRules;
 use mdlr_core::{Unit, UnitKind};
 use project::Project;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,12 @@ impl Go {
 }
 
 impl Language for Go {
+    /// `nil`, `true`, `false` and `iota` are predeclared identifiers, not
+    /// keywords.
+    fn token_rules(&self) -> TokenRules {
+        TokenRules { ids: &["nil", "true", "false", "iota"], skip: &[";"] }
+    }
+
     fn grammar(&self, _ext: &str) -> tree_sitter::Language {
         tree_sitter_go::LANGUAGE.into()
     }

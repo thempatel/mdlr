@@ -181,9 +181,9 @@ fn run_contains(outer: &Run, inner: &Run) -> bool {
 }
 
 /// Each unit's duplicated lines as a percentage of its span, for units with
-/// any. A token belongs to the innermost unit whose span holds its line; a
-/// unit gets a copy's lines only when it holds at least `min_tokens` of the
-/// copy's tokens.
+/// any. Each line of a copy belongs to the innermost unit whose span holds
+/// it; a unit gets its lines of a copy only when it holds at least
+/// `min_tokens` of the copy's tokens.
 fn attribute(
     files: &[FileTokens],
     units: &[Unit],
@@ -229,27 +229,26 @@ fn charged_lines(
             .entry(run.file)
             .or_insert_with(|| innermost_by_line(units, file_units));
         let tokens = &files[run.file].tokens[run.start..run.start + run.len];
-        for (unit, (count, lines)) in shares(tokens, owner) {
-            if count >= min_tokens {
-                charged.entry(unit).or_default().extend(lines);
+        let (first, last) = (tokens[0].line, tokens[tokens.len() - 1].line);
+        for (unit, count) in shares(tokens, owner) {
+            if count < min_tokens {
+                continue;
             }
+            // Blank and comment-only lines inside the copy count too.
+            let lines = (first..=last)
+                .filter(|&l| owner.get(l as usize) == Some(&Some(unit)));
+            charged.entry(unit).or_default().extend(lines);
         }
     }
     charged
 }
 
-/// How many of `tokens` each unit holds, and on which lines, given each
-/// line's innermost unit.
-fn shares(
-    tokens: &[Token],
-    owner: &[Option<usize>],
-) -> HashMap<usize, (usize, HashSet<u32>)> {
-    let mut shares: HashMap<usize, (usize, HashSet<u32>)> = HashMap::new();
+/// How many of `tokens` each unit holds, given each line's innermost unit.
+fn shares(tokens: &[Token], owner: &[Option<usize>]) -> HashMap<usize, usize> {
+    let mut shares: HashMap<usize, usize> = HashMap::new();
     for token in tokens {
         if let Some(Some(unit)) = owner.get(token.line as usize) {
-            let share = shares.entry(*unit).or_default();
-            share.0 += 1;
-            share.1.insert(token.line);
+            *shares.entry(*unit).or_default() += 1;
         }
     }
     shares

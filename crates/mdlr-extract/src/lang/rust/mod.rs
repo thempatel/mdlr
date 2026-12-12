@@ -23,6 +23,7 @@ mod syntax_util;
 
 use super::{Language, SourceFile};
 use crate::syntax::{new_unit, text};
+use crate::tokens::TokenRules;
 use mdlr_core::{Unit, UnitKind};
 use project::{Ns, Project, Res, active_items, impl_fns, impl_self_path};
 use std::cell::RefCell;
@@ -40,6 +41,15 @@ impl Rust {
 }
 
 impl Language for Rust {
+    /// `self`, `super` and `crate` start paths like any other name, and
+    /// primitive types are type names.
+    fn token_rules(&self) -> TokenRules {
+        TokenRules {
+            ids: &["self", "super", "crate", "primitive_type"],
+            skip: &[],
+        }
+    }
+
     fn grammar(&self, _ext: &str) -> tree_sitter::Language {
         tree_sitter_rust::LANGUAGE.into()
     }

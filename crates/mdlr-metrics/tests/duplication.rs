@@ -52,10 +52,10 @@ fn copied_functions_are_fully_duplicated() {
 }
 
 #[test]
-fn comments_do_not_break_a_copy() {
+fn comments_and_blank_lines_do_not_break_a_copy() {
     let commented = TOTALS
-        .replace("let sum = 0;", "let sum = 0; /* in cents */")
-        .replace("count += 1;", "count += 1; // one more");
+        .replace("let sum = 0;", "let sum = 0; /* in cents */\n")
+        .replace("count += 1;", "// one more\n      count += 1;");
     let dup = duplication(&[("a.ts", TOTALS), ("b.ts", &commented)]);
     assert_eq!(dup.get("b.ts::totals"), Some(&100));
 }
@@ -129,4 +129,42 @@ fn a_copy_within_one_file_counts() {
     let dup = duplication(&[("a.ts", &twice)]);
     assert_eq!(dup.get("a.ts::totals"), Some(&100));
     assert_eq!(dup.get("a.ts::again"), Some(&100));
+}
+
+#[test]
+fn code_between_ignore_markers_is_not_duplicated() {
+    let ignored =
+        format!("// mdlr:ignore-start\n{TOTALS}// mdlr:ignore-end\n");
+    let dup = duplication(&[("a.ts", TOTALS), ("b.ts", &ignored)]);
+    assert!(dup.is_empty(), "{dup:?}");
+}
+
+#[test]
+fn rust_paths_and_primitive_types_match_other_names() {
+    let sum = "
+pub fn sum(values: &[u32], scale: u32) -> u32 {
+    let mut total = 0;
+    for value in values {
+        if *value > scale {
+            total += self::clamp(*value, scale) * 2;
+        } else {
+            total += crate::widen(*value) + 1;
+        }
+    }
+    total
+}
+";
+    let renamed = sum
+        .replace("sum(", "weigh(")
+        .replace("u32", "Weight")
+        .replace("self::", "util::")
+        .replace("crate::", "util::");
+    let dup = duplication(&[
+        ("Cargo.toml", "[package]\nname = \"x\"\nversion = \"0.1.0\"\n"),
+        ("src/lib.rs", "mod a;\nmod b;\n"),
+        ("src/a.rs", sum),
+        ("src/b.rs", &renamed),
+    ]);
+    assert_eq!(dup.get("x::a::sum"), Some(&100));
+    assert_eq!(dup.get("x::b::weigh"), Some(&100));
 }

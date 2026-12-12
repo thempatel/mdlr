@@ -7,6 +7,7 @@ mod python;
 mod rust;
 mod typescript;
 
+use crate::tokens::TokenRules;
 use mdlr_core::{Token, Unit};
 use std::path::{Path, PathBuf};
 
@@ -33,6 +34,11 @@ pub(crate) trait Language: Sync {
         file: &SourceFile,
         tree: &tree_sitter::Tree,
     ) -> Vec<Unit>;
+
+    /// This language's exceptions to the default copy-detection tokens.
+    fn token_rules(&self) -> TokenRules {
+        TokenRules::default()
+    }
 }
 
 const RUST_EXTENSIONS: &[&str] = &["rs"];
@@ -84,6 +90,8 @@ impl Languages {
         parser.set_language(&language.grammar(ext)).ok()?;
         let tree = parser.parse(text.as_bytes(), None)?;
         let units = language.extract(&SourceFile { rel, text: &text }, &tree);
-        Some((units, crate::tokens::tokens(&tree)))
+        let tokens =
+            crate::tokens::tokens(&tree, &text, language.token_rules());
+        Some((units, tokens))
     }
 }

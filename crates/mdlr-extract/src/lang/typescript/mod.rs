@@ -22,6 +22,7 @@ mod cognitive;
 
 use super::{Language, SourceFile};
 use crate::syntax::{new_unit, text};
+use crate::tokens::TokenRules;
 use mdlr_core::{Unit, UnitKind};
 use std::collections::HashSet;
 use tree_sitter::Node;
@@ -29,6 +30,17 @@ use tree_sitter::Node;
 pub(crate) struct TypeScript;
 
 impl Language for TypeScript {
+    /// Built-in type names are identifiers, like any other type name.
+    fn token_rules(&self) -> TokenRules {
+        TokenRules {
+            ids: &[
+                "string", "number", "boolean", "any", "unknown", "never",
+                "object", "symbol", "bigint",
+            ],
+            skip: &[],
+        }
+    }
+
     fn grammar(&self, ext: &str) -> tree_sitter::Language {
         match ext {
             "ts" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
