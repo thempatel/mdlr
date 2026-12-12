@@ -34,9 +34,9 @@ By default, `check` runs in **diff mode**, picking one of three scopes by preced
 2. **Clean tree on a branch** — output scopes to the units changed since the merge-base with main/master.
 3. **Clean tree on main/master** — the whole project.
 
-A unit is in scope when any changed line falls within its span — parents included, so editing a method also surfaces its impl/struct metrics. `file_loc` (a file-keyed metric) shows for any touched file. Doc-only edits (e.g. README) don't count as dirty. Every run prints a one-line scope header (e.g. `scope: uncommitted changes (3 units in 2 files)`) in both text and JSON output, since the scope switches silently on git state.
+A unit is in scope when any changed line falls within its span — parents included, so editing a method also puts its impl/struct in scope. Doc-only edits (e.g. README) don't count as dirty. Every run prints a one-line scope header (e.g. `scope: uncommitted changes (3 units in 2 files)`) in both text and JSON output, since the scope switches silently on git state.
 
-Diff mode only filters what is *displayed*: metrics are always computed over the full project graph, so values like `fan_in` count callers everywhere. Use `-A` to force analyzing (and displaying) everything. Use `-f` to scope metrics to a specific directory — this works in both diff and all modes.
+Diff mode only filters what is *displayed*: metrics are always computed over the full project graph, so the caller count behind `function_size`'s low side includes callers everywhere. Use `-A` to force analyzing (and displaying) everything. Use `-f` to scope metrics to a specific directory — this works in both diff and all modes.
 
 Running `check` extracts all files and writes results to the cache.
 

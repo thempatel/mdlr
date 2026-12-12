@@ -6,20 +6,14 @@ use std::collections::HashMap;
 pub struct ComplexityMetrics {
     /// Function/method size in lines of code
     pub size: DistributionMetrics,
-    /// Parameter counts
-    pub params: ParamMetrics,
-    /// Cyclomatic complexity (branches + 1)
-    pub cyclomatic: DistributionMetrics,
     /// Cognitive complexity (nesting-aware, SonarSource formulation)
     pub cognitive: DistributionMetrics,
-    /// Largest single scope block within each function
-    pub max_scope: DistributionMetrics,
 }
 
 /// Sort direction for a distribution: which end of the value range is "worse".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SortDirection {
-    /// Higher values are worse (e.g. cyclomatic complexity). Worst-first = descending.
+    /// Higher values are worse (e.g. cognitive complexity). Worst-first = descending.
     #[default]
     Desc,
     /// Lower values are worse (e.g. line coverage %). Worst-first = ascending.
@@ -42,14 +36,6 @@ pub struct DistributionMetrics {
     pub sort_direction: SortDirection,
 }
 
-#[derive(Debug, Clone)]
-pub struct ParamMetrics {
-    pub max: usize,
-    pub mean: f64,
-    /// Functions/methods sorted by param count descending
-    pub distribution: Vec<(String, usize)>,
-}
-
 impl ComplexityMetrics {
     #[tracing::instrument(name = "compute_complexity", skip_all)]
     pub fn compute(graph: &Graph) -> Self {
@@ -61,10 +47,7 @@ impl ComplexityMetrics {
         on_progress: impl Fn(usize),
     ) -> Self {
         let mut sizes: HashMap<String, usize> = HashMap::new();
-        let mut params: HashMap<String, usize> = HashMap::new();
-        let mut cyclomatic: HashMap<String, usize> = HashMap::new();
         let mut cognitive: HashMap<String, usize> = HashMap::new();
-        let mut max_scope: HashMap<String, usize> = HashMap::new();
 
         for (i, unit) in graph.units.iter().enumerate() {
             on_progress(i);
@@ -79,26 +62,13 @@ impl ComplexityMetrics {
                 unit.span.end_line.saturating_sub(unit.span.start_line) + 1;
             sizes.insert(unit.id.clone(), size);
 
-            // Parameter count (from unit.params if available)
-            params.insert(unit.id.clone(), unit.params);
-
-            // Cyclomatic complexity (from unit.branches if available)
-            // Cyclomatic = branches + 1
-            cyclomatic.insert(unit.id.clone(), unit.branches + 1);
-
             // Cognitive complexity
             cognitive.insert(unit.id.clone(), unit.cognitive_complexity);
-
-            // Max scope lines
-            max_scope.insert(unit.id.clone(), unit.max_scope_lines);
         }
 
         Self {
             size: DistributionMetrics::from_counts(sizes),
-            params: ParamMetrics::from_counts(params),
-            cyclomatic: DistributionMetrics::from_counts(cyclomatic),
             cognitive: DistributionMetrics::from_counts(cognitive),
-            max_scope: DistributionMetrics::from_counts(max_scope),
         }
     }
 
@@ -175,28 +145,6 @@ pub fn p90_boundary(
     values[idx.max(1).min(values.len()) - 1]
 }
 
-impl ParamMetrics {
-    fn from_counts(counts: HashMap<String, usize>) -> Self {
-        if counts.is_empty() {
-            return Self { max: 0, mean: 0.0, distribution: vec![] };
-        }
-
-        let max = counts.values().copied().max().unwrap_or(0);
-        let sum: usize = counts.values().sum();
-        let mean = sum as f64 / counts.len() as f64;
-
-        let mut distribution: Vec<_> = counts.into_iter().collect();
-        distribution.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-
-        Self { max, mean, distribution }
-    }
-}
-
-/// Look up a value by name in a distribution, returning 0 if not found.
-fn lookup(distribution: &[(String, usize)], name: &str) -> usize {
-    distribution.iter().find(|(n, _)| n == name).map(|(_, v)| *v).unwrap_or(0)
-}
-
 impl std::fmt::Display for ComplexityMetrics {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "Complexity Metrics")?;
@@ -210,60 +158,15 @@ impl std::fmt::Display for ComplexityMetrics {
         )?;
         writeln!(
             f,
-            "Parameters:    max={}, mean={:.1}",
-            self.params.max, self.params.mean
-        )?;
-        writeln!(
-            f,
-            "Cyclomatic:    max={}, mean={:.1}, p90={}",
-            self.cyclomatic.max, self.cyclomatic.mean, self.cyclomatic.p90
-        )?;
-        writeln!(
-            f,
             "Cognitive:     max={}, mean={:.1}, p90={}",
             self.cognitive.max, self.cognitive.mean, self.cognitive.p90
         )?;
-        writeln!(
-            f,
-            "Max Scope:     max={} lines, mean={:.1}, p90={}",
-            self.max_scope.max, self.max_scope.mean, self.max_scope.p90
-        )?;
 
-        self.fmt_complex_functions(f)?;
         self.fmt_largest_functions(f)
     }
 }
 
 impl ComplexityMetrics {
-    fn fmt_complex_functions(
-        &self,
-        f: &mut std::fmt::Formatter<'_>,
-    ) -> std::fmt::Result {
-        let complex: Vec<_> = self
-            .cyclomatic
-            .distribution
-            .iter()
-            .filter(|(_, c)| *c > 1)
-            .take(10)
-            .collect();
-        if complex.is_empty() {
-            return Ok(());
-        }
-        writeln!(f)?;
-        writeln!(f, "Most Complex Functions:")?;
-        for (name, complexity) in complex {
-            writeln!(
-                f,
-                "  {} (cc={}, lines={}, params={})",
-                name,
-                complexity,
-                lookup(&self.size.distribution, name),
-                lookup(&self.params.distribution, name),
-            )?;
-        }
-        Ok(())
-    }
-
     fn fmt_largest_functions(
         &self,
         f: &mut std::fmt::Formatter<'_>,
@@ -293,13 +196,7 @@ mod tests {
     use mdlr_core::{Span, Unit};
     use std::path::PathBuf;
 
-    fn make_function(
-        id: &str,
-        start: usize,
-        end: usize,
-        params: usize,
-        branches: usize,
-    ) -> Unit {
+    fn make_function(id: &str, start: usize, end: usize) -> Unit {
         Unit {
             id: id.to_string(),
             kind: UnitKind::Function,
@@ -314,9 +211,6 @@ mod tests {
             writes: vec![],
             calls: vec![],
             tags: vec![],
-            params,
-            branches,
-            max_scope_lines: 0,
             parent: None,
             cognitive_complexity: 0,
             partial: false,
@@ -326,9 +220,9 @@ mod tests {
     #[test]
     fn test_size_metrics() {
         let mut graph = Graph::new();
-        graph.add_unit(make_function("small", 1, 5, 0, 0)); // 5 lines
-        graph.add_unit(make_function("medium", 10, 30, 2, 3)); // 21 lines
-        graph.add_unit(make_function("large", 40, 100, 5, 10)); // 61 lines
+        graph.add_unit(make_function("small", 1, 5)); // 5 lines
+        graph.add_unit(make_function("medium", 10, 30)); // 21 lines
+        graph.add_unit(make_function("large", 40, 100)); // 61 lines
 
         let metrics = ComplexityMetrics::compute(&graph);
 
@@ -337,25 +231,8 @@ mod tests {
         assert_eq!(metrics.size.distribution[0].1, 61);
     }
 
-    #[test]
-    fn test_param_metrics() {
-        let mut graph = Graph::new();
-        graph.add_unit(make_function("no_params", 1, 5, 0, 0));
-        graph.add_unit(make_function("some_params", 10, 15, 3, 0));
-        graph.add_unit(make_function("many_params", 20, 25, 7, 0));
-
-        let metrics = ComplexityMetrics::compute(&graph);
-
-        assert_eq!(metrics.params.max, 7);
-        assert_eq!(metrics.params.distribution[0].0, "many_params");
-    }
-
-    fn make_function_with_cognitive(
-        id: &str,
-        branches: usize,
-        cognitive: usize,
-    ) -> Unit {
-        let mut u = make_function(id, 1, 10, 0, branches);
+    fn make_function_with_cognitive(id: &str, cognitive: usize) -> Unit {
+        let mut u = make_function(id, 1, 10);
         u.cognitive_complexity = cognitive;
         u
     }
@@ -363,28 +240,14 @@ mod tests {
     #[test]
     fn test_cognitive_metrics() {
         let mut graph = Graph::new();
-        graph.add_unit(make_function_with_cognitive("flat", 3, 3)); // 3 flat ifs
-        graph.add_unit(make_function_with_cognitive("nested", 3, 9)); // 3 nested ifs (1+0 + 1+1 + 1+2 = 6... but say 9)
-        graph.add_unit(make_function_with_cognitive("simple", 0, 0));
+        graph.add_unit(make_function_with_cognitive("flat", 3));
+        graph.add_unit(make_function_with_cognitive("nested", 9));
+        graph.add_unit(make_function_with_cognitive("simple", 0));
 
         let metrics = ComplexityMetrics::compute(&graph);
 
         assert_eq!(metrics.cognitive.max, 9);
         assert_eq!(metrics.cognitive.distribution[0].0, "nested");
         assert_eq!(metrics.cognitive.distribution[0].1, 9);
-    }
-
-    #[test]
-    fn test_cyclomatic_metrics() {
-        let mut graph = Graph::new();
-        graph.add_unit(make_function("simple", 1, 5, 0, 0)); // cc=1
-        graph.add_unit(make_function("branchy", 10, 30, 0, 5)); // cc=6
-        graph.add_unit(make_function("complex", 40, 100, 0, 15)); // cc=16
-
-        let metrics = ComplexityMetrics::compute(&graph);
-
-        assert_eq!(metrics.cyclomatic.max, 16);
-        assert_eq!(metrics.cyclomatic.distribution[0].0, "complex");
-        assert_eq!(metrics.cyclomatic.distribution[0].1, 16);
     }
 }

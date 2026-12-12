@@ -4,11 +4,9 @@ use swc_common::SourceMap;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 
-use crate::branches;
 use crate::calls;
 use crate::cognitive;
 use crate::field_access;
-use crate::scopes;
 
 /// Extract all units from a parsed module.
 pub fn extract_units(
@@ -69,7 +67,6 @@ impl<'a> UnitExtractor<'a> {
         &self,
         name: &str,
         kind: UnitKind,
-        params: usize,
         span: swc_common::Span,
         body: Option<&BlockStmt>,
         expr_body: Option<&Expr>,
@@ -79,32 +76,24 @@ impl<'a> UnitExtractor<'a> {
         let id = self.make_id(name);
         let unit_span = self.make_span(span);
 
-        let (
-            call_targets,
-            reads,
-            writes,
-            branch_count,
-            max_scope,
-            cognitive_complexity,
-        ) = if let Some(block) = body {
-            let call_targets = calls::extract_calls_block(block);
-            let (reads, writes) =
-                field_access::extract_field_access_block(block, param_names);
-            let branch_count = branches::count_branches_block(block);
-            let max_scope = scopes::max_scope_lines_block(block, self.sm);
-            let cog = cognitive::compute_cognitive_block(block);
-            (call_targets, reads, writes, branch_count, max_scope, cog)
-        } else if let Some(expr) = expr_body {
-            let call_targets = calls::extract_calls_expr(expr);
-            let (reads, writes) =
-                field_access::extract_field_access_expr(expr, param_names);
-            let branch_count = branches::count_branches_expr(expr);
-            let cog = cognitive::compute_cognitive_expr(expr);
-            // Arrow with expression body has no block scopes
-            (call_targets, reads, writes, branch_count, 0, cog)
-        } else {
-            (vec![], vec![], vec![], 0, 0, 0)
-        };
+        let (call_targets, reads, writes, cognitive_complexity) =
+            if let Some(block) = body {
+                let call_targets = calls::extract_calls_block(block);
+                let (reads, writes) = field_access::extract_field_access_block(
+                    block,
+                    param_names,
+                );
+                let cog = cognitive::compute_cognitive_block(block);
+                (call_targets, reads, writes, cog)
+            } else if let Some(expr) = expr_body {
+                let call_targets = calls::extract_calls_expr(expr);
+                let (reads, writes) =
+                    field_access::extract_field_access_expr(expr, param_names);
+                let cog = cognitive::compute_cognitive_expr(expr);
+                (call_targets, reads, writes, cog)
+            } else {
+                (vec![], vec![], vec![], 0)
+            };
 
         Unit {
             id,
@@ -115,21 +104,10 @@ impl<'a> UnitExtractor<'a> {
             writes,
             calls: call_targets,
             tags: vec![],
-            params,
-            branches: branch_count,
-            max_scope_lines: max_scope,
             parent,
             cognitive_complexity,
             partial: false,
         }
-    }
-
-    /// Count function parameters (excluding patterns like `this` in TS).
-    fn count_params(params: &[Param]) -> usize {
-        params
-            .iter()
-            .filter(|p| !matches!(&p.pat, Pat::Ident(ident) if ident.sym == "this"))
-            .count()
     }
 
     /// Check if a function/arrow expression is being assigned to a variable
@@ -142,7 +120,6 @@ impl<'a> UnitExtractor<'a> {
     ) -> bool {
         match init {
             Expr::Arrow(arrow) => {
-                let params = arrow.params.len();
                 let param_names = extract_pat_names(&arrow.params);
                 let (body_block, body_expr) = match &*arrow.body {
                     BlockStmtOrExpr::BlockStmt(block) => (Some(block), None),
@@ -151,7 +128,6 @@ impl<'a> UnitExtractor<'a> {
                 let unit = self.extract_fn_unit(
                     name,
                     UnitKind::Function,
-                    params,
                     decl_span,
                     body_block,
                     body_expr,
@@ -162,13 +138,11 @@ impl<'a> UnitExtractor<'a> {
                 true
             }
             Expr::Fn(fn_expr) => {
-                let params = Self::count_params(&fn_expr.function.params);
                 let param_names =
                     extract_param_names(&fn_expr.function.params);
                 let unit = self.extract_fn_unit(
                     name,
                     UnitKind::Function,
-                    params,
                     decl_span,
                     fn_expr.function.body.as_ref(),
                     None,
@@ -206,15 +180,12 @@ impl<'a> UnitExtractor<'a> {
                             }
                             MethodKind::Method => raw_name,
                         };
-                        let params =
-                            Self::count_params(&method.function.params);
                         let param_names =
                             extract_param_names(&method.function.params);
                         let parent = self.parent_id();
                         let unit = self.extract_fn_unit(
                             &name,
                             UnitKind::Method,
-                            params,
                             method.span,
                             method.function.body.as_ref(),
                             None,
@@ -225,11 +196,6 @@ impl<'a> UnitExtractor<'a> {
                     }
                 }
                 ClassMember::Constructor(ctor) => {
-                    let params = ctor
-                        .params
-                        .iter()
-                        .filter(|p| matches!(p, ParamOrTsParamProp::Param(_)))
-                        .count();
                     let ctor_params: Vec<Param> = ctor
                         .params
                         .iter()
@@ -245,7 +211,6 @@ impl<'a> UnitExtractor<'a> {
                     let unit = self.extract_fn_unit(
                         "constructor",
                         UnitKind::Method,
-                        params,
                         ctor.span,
                         ctor.body.as_ref(),
                         None,
@@ -256,14 +221,12 @@ impl<'a> UnitExtractor<'a> {
                 }
                 ClassMember::PrivateMethod(method) => {
                     let name = method.key.name.to_string();
-                    let params = Self::count_params(&method.function.params);
                     let param_names =
                         extract_param_names(&method.function.params);
                     let parent = self.parent_id();
                     let unit = self.extract_fn_unit(
                         &name,
                         UnitKind::Method,
-                        params,
                         method.span,
                         method.function.body.as_ref(),
                         None,
@@ -281,12 +244,10 @@ impl<'a> UnitExtractor<'a> {
 impl Visit for UnitExtractor<'_> {
     fn visit_fn_decl(&mut self, n: &FnDecl) {
         let name = n.ident.sym.to_string();
-        let params = Self::count_params(&n.function.params);
         let param_names = extract_param_names(&n.function.params);
         let unit = self.extract_fn_unit(
             &name,
             UnitKind::Function,
-            params,
             n.function.span,
             n.function.body.as_ref(),
             None,
@@ -314,9 +275,6 @@ impl Visit for UnitExtractor<'_> {
             writes: vec![],
             calls: vec![],
             tags: vec![],
-            params: 0,
-            branches: 0,
-            max_scope_lines: 0,
             parent: None,
             cognitive_complexity: 0,
             partial: false,
@@ -354,13 +312,11 @@ impl Visit for UnitExtractor<'_> {
                     .as_ref()
                     .map(|id| id.sym.to_string())
                     .unwrap_or_else(|| "default".to_string());
-                let params = Self::count_params(&fn_expr.function.params);
                 let param_names =
                     extract_param_names(&fn_expr.function.params);
                 let unit = self.extract_fn_unit(
                     &name,
                     UnitKind::Function,
-                    params,
                     fn_expr.function.span,
                     fn_expr.function.body.as_ref(),
                     None,
@@ -388,9 +344,6 @@ impl Visit for UnitExtractor<'_> {
                     writes: vec![],
                     calls: vec![],
                     tags: vec![],
-                    params: 0,
-                    branches: 0,
-                    max_scope_lines: 0,
                     parent: None,
                     cognitive_complexity: 0,
                     partial: false,
@@ -410,7 +363,6 @@ impl Visit for UnitExtractor<'_> {
     fn visit_export_default_expr(&mut self, n: &ExportDefaultExpr) {
         match &*n.expr {
             Expr::Arrow(arrow) => {
-                let params = arrow.params.len();
                 let param_names = extract_pat_names(&arrow.params);
                 let (body_block, body_expr) = match &*arrow.body {
                     BlockStmtOrExpr::BlockStmt(block) => (Some(block), None),
@@ -419,7 +371,6 @@ impl Visit for UnitExtractor<'_> {
                 let unit = self.extract_fn_unit(
                     "default",
                     UnitKind::Function,
-                    params,
                     n.span,
                     body_block,
                     body_expr,
@@ -434,13 +385,11 @@ impl Visit for UnitExtractor<'_> {
                     .as_ref()
                     .map(|id| id.sym.to_string())
                     .unwrap_or_else(|| "default".to_string());
-                let params = Self::count_params(&fn_expr.function.params);
                 let param_names =
                     extract_param_names(&fn_expr.function.params);
                 let unit = self.extract_fn_unit(
                     &name,
                     UnitKind::Function,
-                    params,
                     fn_expr.function.span,
                     fn_expr.function.body.as_ref(),
                     None,

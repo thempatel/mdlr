@@ -1,9 +1,6 @@
-mod branches;
 mod calls;
 mod cognitive;
 mod field_access;
-mod scopes;
-mod tokenizer;
 mod visitor;
 
 use anyhow::{Context, Result};
@@ -14,7 +11,7 @@ use swc_common::{SourceMap, sync::Lrc};
 use swc_ecma_parser::{EsSyntax, Syntax, TsSyntax};
 
 /// Extract TS/JS units from all source files under `root`,
-/// writing per-file `FileCacheEntry` JSON and `.tokens` blobs into `cache_dir`.
+/// writing per-file `FileCacheEntry` JSON into `cache_dir`.
 pub fn extract(
     root: &Path,
     cache_dir: &Path,
@@ -142,18 +139,6 @@ fn process_file(
     std::fs::write(&output_file, json).with_context(|| {
         format!("Failed to write {}", output_file.display())
     })?;
-
-    // Write token cache for CPD
-    if let Ok(source_text) = std::fs::read_to_string(file_path) {
-        let file_tokens =
-            tokenizer::tokenize_ts(&source_text, &rel_path, timestamp);
-        let token_bytes = mdlr_cpd::binary::serialize(&file_tokens);
-        let token_file =
-            cache_file_path(output_dir, Path::new(&rel_path), "tokens");
-        if let Err(e) = std::fs::write(&token_file, token_bytes) {
-            eprintln!("Failed to write tokens for {}: {e}", rel_path);
-        }
-    }
 
     Ok(())
 }

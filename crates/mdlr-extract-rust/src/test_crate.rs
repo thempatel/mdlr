@@ -4,8 +4,8 @@
 //! `benches/*.rs`) file as its own crate named after the file *stem*, dropping
 //! the owning cargo package. So every crate's `tests/extraction.rs` yields the
 //! crate `extraction` and unit ids like `extraction::extract` collide across
-//! packages — over-counting `duplication_pct`, conflating `fan_in`, and making
-//! the symbol view return an arbitrary match (see ADR-0005).
+//! packages — conflating caller counts and making the symbol view return an
+//! arbitrary match (see ADR-0005).
 //!
 //! We restore global uniqueness by prefixing such a file's ids with
 //! `<package>::<kind>` derived from the path, e.g.
@@ -87,9 +87,6 @@ mod tests {
             writes: vec![],
             calls: calls.into_iter().map(String::from).collect(),
             tags: vec![],
-            params: 0,
-            branches: 0,
-            max_scope_lines: 0,
             parent: parent.map(String::from),
             cognitive_complexity: 0,
             partial: false,

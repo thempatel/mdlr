@@ -1179,7 +1179,6 @@ dependencies = [
  "ignore",
  "indicatif",
  "mdlr-core",
- "mdlr-cpd",
  "mdlr-extract-py",
  "mdlr-extract-rust",
  "mdlr-extract-ts",
@@ -1205,22 +1204,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "mdlr-cpd"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "tempfile",
-]
-
-[[package]]
 name = "mdlr-extract-py"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "ignore",
  "mdlr-core",
- "mdlr-cpd",
  "rayon",
  "ruff_python_ast",
  "ruff_python_parser",
@@ -1236,7 +1225,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "mdlr-core",
- "mdlr-cpd",
  "ra_ap_hir",
  "ra_ap_ide_db",
  "ra_ap_load-cargo",
@@ -1256,7 +1244,6 @@ dependencies = [
  "anyhow",
  "ignore",
  "mdlr-core",
- "mdlr-cpd",
  "rayon",
  "serde",
  "serde_json",
@@ -1273,10 +1260,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "mdlr-core",
- "mdlr-extract-ts",
  "serde",
- "serde_json",
- "tempfile",
  "tracing",
 ]
 

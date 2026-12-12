@@ -69,14 +69,3 @@ impl MetricThresholds {
         }
     }
 }
-
-/// Thresholds for the structural metrics evaluated by
-/// [`crate::display::BucketedMetrics::from_metrics`].
-#[derive(Debug, Clone)]
-pub struct Thresholds {
-    pub dag_density: MetricThresholds,
-    pub fan_in_max: MetricThresholds,
-    pub fan_in_mean: MetricThresholds,
-    pub fan_out_max: MetricThresholds,
-    pub fan_out_mean: MetricThresholds,
-}

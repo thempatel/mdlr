@@ -51,14 +51,15 @@ On a feature branch `mdlr check` analyzes only the files you've changed vs. `mai
 If you want to see what the agent will be working with, run it yourself:
 
 ```
-$ mdlr check --pretty
-metric         symbol                                       value  bucket
-function_size  mdlr_extract_py::tokenizer::tokenize_py      346    critical
-function_size  mdlr_extract_ts::tokenizer::tokenize_ts      295    critical
-params         mdlr::check::handle_check                    10     critical
-cyclomatic     mdlr_extract_py::tokenizer::tokenize_py      102    critical
-cognitive      mdlr_extract_py::tokenizer::tokenize_py      199    critical
-cognitive      mdlr_metrics::coverage::CoverageMetrics::compute 71  critical
+$ mdlr check -k 6 --pretty crates/mdlr-extract-rust
+scope: path /path/to/mdlr/crates/mdlr-extract-rust
+metric         symbol                                                       value  bucket
+function_size  mdlr_extract_rust::extract                                   108    poor
+cognitive      mdlr_extract_rust::cognitive::CognitiveVisitor::visit_if     24     poor
+cognitive      mdlr_extract_rust::field_access::is_param_expr               15     poor
+cognitive      mdlr_extract_rust::field_access::is_self_expr                15     poor
+cognitive      mdlr_extract_rust::cognitive::CognitiveVisitor::visit_match  14     fair
+cognitive      mdlr_extract_rust::extract                                   13     fair
 ```
 
 Each row is a refactor candidate: the metric that flagged it, the fully-qualified symbol, the measured value, and a severity bucket.
@@ -121,15 +122,15 @@ Defaults are tuned for typical codebases. If you want stricter or looser thresho
 thresholds:
   # Stricter function-size budget than the default 20/50/100/200
   # (flat form configures the high side; function_size is two-sided,
-  # see docs/metrics/complexity.md)
+  # see docs/metrics/function-size.md)
   function_size:
     excellent: 15
     good: 40
     fair: 80
     poor: 150
 
-  # Looser cyclomatic threshold for a codebase with lots of validators
-  cyclomatic:
+  # Looser cognitive threshold for a codebase with lots of parsers
+  cognitive:
     excellent: 8
     good: 15
     fair: 25
@@ -142,26 +143,18 @@ Metrics can be turned off via a top level `disabled_metrics` stanza.
 
 ```yaml
 disabled_metrics:
-  - lcom
-  - duplication_pct
   - uncov_branches
 ```
 
-Use the canonical names from `mdlr metrics ls`. See [Configuration](reference/config.md) for the full schema covering every metric, display modes, and hub/CPD knobs.
+Use the canonical names from `mdlr metrics ls`. See [Configuration](reference/config.md) for the full schema covering every metric.
 
 ## Documentation
 
 ### Metrics
 
-- [Overview](metrics/overview.md) — summary of every metric, bucket labels, and reading fan-in × fan-out together
-- [DAG Density](metrics/dag-density.md) — how connected the dependency graph is overall
-- [Fan-In](metrics/fan-in.md) — how many units depend on each unit
-- [Fan-Out](metrics/fan-out.md) — how many units each unit depends on
-- [Complexity](metrics/complexity.md) — function size, parameters, cyclomatic complexity, max scope
-- [Inlined Size](metrics/inlined-size.md) — lines a function would have with its exclusive helpers folded back in
+- [Overview](metrics/overview.md) — summary of every metric and bucket labels
+- [Function Size](metrics/function-size.md) — lines per function, plus tiny single-caller pass-throughs
 - [Cognitive Complexity](metrics/cognitive-complexity.md) — nesting-aware complexity metric
-- [File LOC](metrics/file-loc.md) — lines of code per file
-- [Impl Metrics](metrics/impl-metrics.md) — methods per struct, LCOM
 - [Line Coverage](metrics/line-coverage.md) — per-function test coverage from LCOV
 - [Uncovered Branches](metrics/uncov-branches.md) — per-function untaken branches from LCOV
 

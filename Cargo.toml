@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "crates/mdlr-core",
-    "crates/mdlr-cpd",
     "crates/mdlr-metrics",
     "crates/mdlr-extract-rust",
     "crates/mdlr-extract-ts",
@@ -20,7 +19,6 @@ edition = "2024"
 [workspace.dependencies]
 # Internal crates
 mdlr-core = { path = "crates/mdlr-core" }
-mdlr-cpd = { path = "crates/mdlr-cpd" }
 mdlr-metrics = { path = "crates/mdlr-metrics" }
 mdlr-extract-rust = { path = "crates/mdlr-extract-rust" }
 mdlr-extract-ts = { path = "crates/mdlr-extract-ts" }

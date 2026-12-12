@@ -8,17 +8,7 @@ use std::io::IsTerminal;
 use std::path::Path;
 
 /// Valid metric names that can be ignored
-const VALID_METRICS: &[&str] = &[
-    "fan_in",
-    "fan_out",
-    "function_size",
-    "params",
-    "cyclomatic",
-    "max_scope",
-    "methods_per_struct",
-    "lcom",
-    "file_loc",
-];
+const VALID_METRICS: &[&str] = &["function_size", "cognitive"];
 
 pub fn handle_ignore(
     metric: Option<String>,

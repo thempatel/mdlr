@@ -33,9 +33,6 @@ type Unit struct {
 	Writes              []string `json:"writes"`
 	Calls               []string `json:"calls"`
 	Tags                []string `json:"tags"`
-	Params              int      `json:"params"`
-	Branches            int      `json:"branches"`
-	MaxScopeLines       int      `json:"max_scope_lines"`
 	Parent              *string  `json:"parent,omitempty"`
 	CognitiveComplexity int      `json:"cognitive_complexity"`
 	Partial             bool     `json:"partial,omitempty"`
@@ -152,7 +149,7 @@ func run(root, outputDir string, timestamp uint64) error {
 	}
 	wg.Wait()
 
-	// Write per-file JSON output and token cache
+	// Write per-file JSON output
 	for relPath, units := range results {
 		entry := FileCacheEntry{
 			SourcePath: relPath,
@@ -174,18 +171,6 @@ func run(root, outputDir string, timestamp uint64) error {
 		}
 		if err := os.WriteFile(outFile, data, 0o644); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: write %s: %v\n", outFile, err)
-		}
-
-		// Write token cache for CPD
-		absFile := filepath.Join(root, relPath)
-		source, err := os.ReadFile(absFile)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: read %s for tokenization: %v\n", relPath, err)
-			continue
-		}
-		ft := tokenizeGo(source, relPath, timestamp)
-		if err := writeTokenFile(outputDir, relPath, ft); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: write tokens %s: %v\n", relPath, err)
 		}
 	}
 
@@ -342,21 +327,8 @@ func (ex *extractor) extractFuncUnit(name, kind string, funcType *ast.FuncType, 
 		span = ex.makeSpan(funcType.Pos(), body.End())
 	}
 
-	params := 0
-	if funcType.Params != nil {
-		for _, field := range funcType.Params.List {
-			if len(field.Names) == 0 {
-				params++ // unnamed param
-			} else {
-				params += len(field.Names)
-			}
-		}
-	}
-
 	var calls []string
 	var reads, writes []string
-	var branches int
-	var maxScope int
 	var cognitive int
 
 	if body != nil {
@@ -364,8 +336,6 @@ func (ex *extractor) extractFuncUnit(name, kind string, funcType *ast.FuncType, 
 		for _, c := range rawCalls {
 			calls = append(calls, makeCallTargetRelative(c, ex.root))
 		}
-		branches = countBranches(body)
-		maxScope = maxScopeLines(body, ex.fset)
 		cognitive = computeCognitive(body)
 
 		if recvVarName != nil && *recvVarName != "" {
@@ -392,9 +362,6 @@ func (ex *extractor) extractFuncUnit(name, kind string, funcType *ast.FuncType, 
 		Writes:              writes,
 		Calls:               calls,
 		Tags:                []string{},
-		Params:              params,
-		Branches:            branches,
-		MaxScopeLines:       maxScope,
 		Parent:              parent,
 		CognitiveComplexity: cognitive,
 	}

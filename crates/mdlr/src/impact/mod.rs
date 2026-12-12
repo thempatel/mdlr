@@ -125,7 +125,7 @@ pub fn handle_impact(
         CheckFilter::Diff(_) => &filter,
         _ => &CheckFilter::None,
     };
-    let (_, units, _, scope) =
+    let (_, units, scope) =
         load_filtered_units(&ctx.store, load_filter, None, ctx.generation_id)?;
     spinner.finish();
     let graph = mdlr_core::build(units);

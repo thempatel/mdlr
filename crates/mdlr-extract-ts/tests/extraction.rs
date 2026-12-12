@@ -14,9 +14,6 @@ struct Unit {
     reads: Vec<String>,
     writes: Vec<String>,
     calls: Vec<String>,
-    params: usize,
-    branches: usize,
-    max_scope_lines: usize,
     #[serde(default)]
     parent: Option<String>,
 }
@@ -80,10 +77,6 @@ fn find_json_files(dir: &Path) -> Vec<PathBuf> {
     find_files_by_ext(dir, "json")
 }
 
-fn find_token_files(dir: &Path) -> Vec<PathBuf> {
-    find_files_by_ext(dir, "tokens")
-}
-
 // ---- Unit extraction tests ----
 
 #[test]
@@ -98,7 +91,6 @@ function greet(name: string): string {
 
     let f = &units["src/test.ts::greet"];
     assert_eq!(f.kind, "Function");
-    assert_eq!(f.params, 1);
 }
 
 #[test]
@@ -111,7 +103,6 @@ const add = (a: number, b: number) => a + b;
 
     let f = &units["src/test.ts::add"];
     assert_eq!(f.kind, "Function");
-    assert_eq!(f.params, 2);
 }
 
 #[test]
@@ -126,7 +117,6 @@ const multiply = function(a: number, b: number) {
 
     let f = &units["src/test.ts::multiply"];
     assert_eq!(f.kind, "Function");
-    assert_eq!(f.params, 2);
 }
 
 #[test]
@@ -146,7 +136,6 @@ class Foo {
 
     let m = &units["src/test.ts::Foo::bar"];
     assert_eq!(m.kind, "Method");
-    assert_eq!(m.params, 1);
     assert_eq!(m.parent.as_deref(), Some("src/test.ts::Foo"));
 }
 
@@ -165,7 +154,6 @@ class Widget {
 
     let c = &units["src/test.ts::Widget::constructor"];
     assert_eq!(c.kind, "Method");
-    assert_eq!(c.params, 1);
     assert_eq!(c.parent.as_deref(), Some("src/test.ts::Widget"));
     assert!(c.writes.contains(&"name".to_string()));
 }
@@ -190,11 +178,9 @@ class Box {
 
     let getter = &units["src/test.ts::Box::get_value"];
     assert_eq!(getter.kind, "Method");
-    assert_eq!(getter.params, 0);
 
     let setter = &units["src/test.ts::Box::set_value"];
     assert_eq!(setter.kind, "Method");
-    assert_eq!(setter.params, 1);
 }
 
 #[test]
@@ -241,135 +227,6 @@ function outer() {
 
     assert!(units.contains_key("src/test.ts::outer"));
     assert!(units.contains_key("src/test.ts::outer::inner"));
-}
-
-// ---- Branch counting tests ----
-
-#[test]
-fn branches_if() {
-    let units = extract(
-        r#"
-function branchy(x: number): number {
-    if (x > 0) {
-        return 1;
-    } else if (x < 0) {
-        return -1;
-    } else {
-        return 0;
-    }
-}
-"#,
-    );
-
-    let f = &units["src/test.ts::branchy"];
-    // if (+1) + else-if (+1) = 2
-    assert_eq!(f.branches, 2, "if/else-if should count 2 branches");
-}
-
-#[test]
-fn branches_switch() {
-    let units = extract(
-        r#"
-function switchy(x: number): string {
-    switch (x) {
-        case 1: return "one";
-        case 2: return "two";
-        case 3: return "three";
-        default: return "other";
-    }
-}
-"#,
-    );
-
-    let f = &units["src/test.ts::switchy"];
-    // 4 cases - 1 = 3
-    assert_eq!(f.branches, 3, "switch with 4 cases should count 3 branches");
-}
-
-#[test]
-fn branches_loops() {
-    let units = extract(
-        r#"
-function loopy(n: number): number {
-    let sum = 0;
-    for (let i = 0; i < n; i++) {
-        sum += i;
-    }
-    return sum;
-}
-"#,
-    );
-
-    let f = &units["src/test.ts::loopy"];
-    assert_eq!(f.branches, 1, "for loop should count 1 branch");
-}
-
-#[test]
-fn branches_logical_operators() {
-    let units = extract(
-        r#"
-function logic(a: boolean, b: boolean, c: boolean): boolean {
-    return a && b || c;
-}
-"#,
-    );
-
-    let f = &units["src/test.ts::logic"];
-    // && (+1) + || (+1) = 2
-    assert_eq!(f.branches, 2, "&& and || should each count as a branch");
-}
-
-#[test]
-fn branches_ternary() {
-    let units = extract(
-        r#"
-const decide = (x: number) => x > 0 ? "yes" : "no";
-"#,
-    );
-
-    let f = &units["src/test.ts::decide"];
-    assert_eq!(f.branches, 1, "ternary should count 1 branch");
-}
-
-#[test]
-fn branches_zero_for_simple_fn() {
-    let units = extract(
-        r#"
-function simple(x: number): number {
-    return x + 1;
-}
-"#,
-    );
-
-    let f = &units["src/test.ts::simple"];
-    assert_eq!(f.branches, 0, "simple function should have 0 branches");
-}
-
-// ---- Scope measurement tests ----
-
-#[test]
-fn scope_if_body() {
-    let units = extract(
-        r#"
-function scoped(x: number): number {
-    if (x > 0) {
-        const a = 1;
-        const b = 2;
-        const c = 3;
-        return a + b + c;
-    } else {
-        return 0;
-    }
-}
-"#,
-    );
-
-    let f = &units["src/test.ts::scoped"];
-    assert!(
-        f.max_scope_lines >= 4,
-        "max_scope should be at least 4, got {}",
-        f.max_scope_lines
-    );
 }
 
 // ---- Call extraction tests ----
@@ -529,34 +386,6 @@ class Logger {
     );
 }
 
-// ---- Parameter counting ----
-
-#[test]
-fn params_function() {
-    let units = extract(
-        r#"
-function threeParams(a: number, b: number, c: number): number {
-    return a + b + c;
-}
-"#,
-    );
-
-    let f = &units["src/test.ts::threeParams"];
-    assert_eq!(f.params, 3);
-}
-
-#[test]
-fn params_no_params() {
-    let units = extract(
-        r#"
-function noParams(): void {}
-"#,
-    );
-
-    let f = &units["src/test.ts::noParams"];
-    assert_eq!(f.params, 0);
-}
-
 // ---- JS file support ----
 
 #[test]
@@ -682,212 +511,5 @@ class Point {
         f.reads.contains(&"other.y".to_string()),
         "should read other.y, got {:?}",
         f.reads
-    );
-}
-
-// ---- CPD token extraction tests (real files on disk) ----
-
-/// Run the extractor and return the output directory path and token files.
-fn extract_with_tokens(source: &str) -> (PathBuf, Vec<PathBuf>) {
-    extract_files_with_tokens(&[("src/test.ts", source)])
-}
-
-/// Run the extractor on multiple files and return output dir + token files.
-fn extract_files_with_tokens(
-    files: &[(&str, &str)],
-) -> (PathBuf, Vec<PathBuf>) {
-    let tmp = tempfile::tempdir().expect("create tempdir");
-    let root = tmp.path().to_path_buf();
-
-    for (rel_path, source) in files {
-        let file_path = root.join(rel_path);
-        std::fs::create_dir_all(file_path.parent().unwrap()).expect("mkdir");
-        std::fs::write(&file_path, source).expect("write source");
-    }
-
-    let output_dir = root.join("output");
-    std::fs::create_dir_all(&output_dir).expect("mkdir output");
-
-    mdlr_extract_ts::extract(&root, &output_dir, Some(1))
-        .expect("run extractor");
-
-    let token_files = find_token_files(&output_dir);
-    std::mem::forget(tmp);
-    (output_dir, token_files)
-}
-
-#[test]
-fn tokens_file_produced_for_ts() {
-    let (output_dir, token_files) = extract_with_tokens(
-        r#"
-function greet(name: string): string {
-    return "hello " + name;
-}
-"#,
-    );
-
-    let json_files = find_json_files(&output_dir);
-    assert!(!json_files.is_empty(), "should produce JSON files");
-    assert!(!token_files.is_empty(), "should produce .tokens files");
-}
-
-#[test]
-fn tokens_file_deserializes_with_correct_normalization() {
-    let (_output_dir, token_files) = extract_with_tokens(
-        r#"
-function add(a: number, b: number): number {
-    return a + b;
-}
-"#,
-    );
-
-    assert!(!token_files.is_empty());
-    let data = std::fs::read(&token_files[0]).expect("read token file");
-    let file_tokens =
-        mdlr_cpd::binary::deserialize(&data).expect("deserialize tokens");
-
-    assert!(!file_tokens.tokens.is_empty());
-
-    let values: Vec<&str> =
-        file_tokens.tokens.iter().map(|t| t.value.as_str()).collect();
-    assert!(
-        values.contains(&"function"),
-        "should contain keyword 'function', got {:?}",
-        values
-    );
-    assert!(
-        values.contains(&"$ID"),
-        "should normalize identifiers to $ID, got {:?}",
-        values
-    );
-    assert!(
-        values.contains(&"return"),
-        "should contain keyword 'return', got {:?}",
-        values
-    );
-}
-
-#[test]
-fn tokens_detect_duplicate_ts_functions_across_files() {
-    let (_output_dir, token_files) = extract_files_with_tokens(&[
-        (
-            "src/a.ts",
-            r#"
-function processItems(items: number[]): number[] {
-    const result: number[] = [];
-    for (const item of items) {
-        if (item > 0) {
-            result.push(item * 2);
-        } else {
-            result.push(0);
-        }
-    }
-    return result;
-}
-"#,
-        ),
-        (
-            "src/b.ts",
-            r#"
-function transformEntries(entries: number[]): number[] {
-    const output: number[] = [];
-    for (const entry of entries) {
-        if (entry > 0) {
-            output.push(entry * 2);
-        } else {
-            output.push(0);
-        }
-    }
-    return output;
-}
-"#,
-        ),
-    ]);
-
-    assert!(
-        token_files.len() >= 2,
-        "should produce token files for both TS files, got {}",
-        token_files.len()
-    );
-
-    // Load all token files
-    let mut all_tokens: Vec<mdlr_cpd::FileTokens> = Vec::new();
-    for tf in &token_files {
-        let data = std::fs::read(tf).expect("read token file");
-        let ft = mdlr_cpd::binary::deserialize(&data).expect("deserialize");
-        all_tokens.push(ft);
-    }
-
-    // These two functions have identical structure after normalization.
-    // They should be detected as clones.
-    let clones = mdlr_cpd::find_clones(&all_tokens, 15);
-    assert!(
-        !clones.is_empty(),
-        "should detect duplicate functions across files"
-    );
-
-    // Verify metrics, attributing to one whole-file unit per token file
-    let units: Vec<mdlr_cpd::UnitSpan> =
-        all_tokens.iter().map(mdlr_cpd::UnitSpan::whole_file).collect();
-    let metrics = mdlr_cpd::compute_duplication(&clones, &units);
-    assert!(metrics.clone_count > 0);
-    assert!(metrics.max > 0.0);
-}
-
-#[test]
-fn tokens_comments_stripped_on_disk() {
-    let (_output_dir, token_files) = extract_with_tokens(
-        r#"
-// This is a comment that should be stripped
-/* Block comment also stripped */
-const x = 42;
-"#,
-    );
-
-    assert!(!token_files.is_empty());
-    let data = std::fs::read(&token_files[0]).expect("read");
-    let ft = mdlr_cpd::binary::deserialize(&data).expect("deserialize");
-
-    // No comment tokens should be present
-    for token in &ft.tokens {
-        assert!(
-            !token.value.starts_with("//"),
-            "line comment should be stripped: {:?}",
-            token.value
-        );
-        assert!(
-            !token.value.starts_with("/*"),
-            "block comment should be stripped: {:?}",
-            token.value
-        );
-    }
-}
-
-#[test]
-fn tokens_ignore_markers_on_disk() {
-    let (_output_dir, token_files) = extract_with_tokens(
-        r#"
-const before = 1;
-// mdlr:ignore-start
-const ignored = 2;
-const alsoIgnored = 3;
-// mdlr:ignore-end
-const after = 4;
-"#,
-    );
-
-    assert!(!token_files.is_empty());
-    let data = std::fs::read(&token_files[0]).expect("read");
-    let ft = mdlr_cpd::binary::deserialize(&data).expect("deserialize");
-
-    let values: Vec<&str> =
-        ft.tokens.iter().map(|t| t.value.as_str()).collect();
-
-    // "const" should appear exactly twice (before and after the ignored section)
-    let const_count = values.iter().filter(|v| **v == "const").count();
-    assert_eq!(
-        const_count, 2,
-        "should have 2 'const' tokens (ignoring middle section), got {:?}",
-        values
     );
 }
