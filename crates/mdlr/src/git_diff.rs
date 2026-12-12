@@ -45,7 +45,7 @@ pub(crate) enum WorkingState {
 /// then a clean tree is either on the base branch or carries a branch diff.
 pub(crate) fn classify_working_state(root: &Path) -> Result<WorkingState> {
     let dirty = working_tree_changes(root)?;
-    if dirty.keys().any(|p| crate::extraction::is_source_path(p)) {
+    if dirty.keys().any(|p| mdlr_extract::is_source_path(p)) {
         return Ok(WorkingState::Dirty(dirty));
     }
     if is_on_base_branch(root) {

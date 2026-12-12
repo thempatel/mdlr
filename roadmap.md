@@ -2,8 +2,9 @@
 
 Add extractors for additional languages.
 
-- [ ] Go extractor (`.go`)
-- [ ] Python extractor (`.py`)
+- [x] Go extractor (`.go`)
+- [x] Python extractor (`.py`)
+- [ ] Python and TypeScript import resolution, so calls stop being matched by name
 
 Metrics that capture higher-level modularity concerns.
 
@@ -19,4 +20,4 @@ Better detection of data flow relationships.
 
 General ideas
 
-- [ ] Duplicated code fragments
+- [x] Duplicated code fragments (`duplication_pct`)

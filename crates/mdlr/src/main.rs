@@ -2,32 +2,31 @@ use anyhow::Result;
 use clap::Parser;
 use std::path::{Path, PathBuf};
 
-mod cache;
 mod check;
 mod check_output;
 mod check_scope;
 mod cli;
 mod config;
 mod display_scope;
-mod extraction;
 mod git_diff;
 mod ignore_commands;
+mod ignores_store;
 mod impact;
 mod json_output;
 mod metrics_commands;
 mod metrics_rows;
 mod path_scope;
 mod progress;
+mod project;
 mod symbol_commands;
 mod timing;
-mod walk;
 
 use cli::{Cli, Command};
 use symbol_commands::{handle_get, handle_ls};
 
-/// Resolve the project root: use the explicit root if provided, otherwise walk up
-/// from `start_dir` and find the highest directory with both `.mdlr` and `.git`.
-/// Falls back to `start_dir` if none found.
+/// Resolve the project root: the explicit root if given, otherwise the
+/// nearest directory at or above `start_dir` that holds `.git` (a directory,
+/// or a file in a worktree). Falls back to `start_dir`.
 pub fn find_project_root(
     start_dir: &Path,
     explicit_root: Option<&Path>,
@@ -35,24 +34,13 @@ pub fn find_project_root(
     if let Some(root) = explicit_root {
         return root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     }
-
     let start =
         start_dir.canonicalize().unwrap_or_else(|_| start_dir.to_path_buf());
-    let mut current = start.as_path();
-    let mut highest: Option<&Path> = None;
-
-    loop {
-        if current.join(".mdlr").exists() && current.join(".git").exists() {
-            highest = Some(current);
-        }
-
-        match current.parent() {
-            Some(parent) => current = parent,
-            None => break,
-        }
-    }
-
-    highest.map(|p| p.to_path_buf()).unwrap_or(start)
+    start
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(&start)
+        .to_path_buf()
 }
 
 fn main() -> Result<()> {

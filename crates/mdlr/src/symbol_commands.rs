@@ -5,41 +5,28 @@ use std::env;
 use std::fs;
 use std::path::Path;
 
-use crate::cache::CacheStore;
 use crate::cli::OutputFormat;
 use crate::find_project_root;
 use crate::path_scope::PathScope;
-use crate::walk::SourceWalker;
+use crate::project::Project;
 use mdlr_core::{Unit, UnitKind};
 
-/// Collect all units, optionally filtered by kind and restricted to `scope`.
+/// Parse the project and collect its units, optionally filtered by kind and
+/// restricted to `scope`.
 fn collect_units(
-    store: &CacheStore,
+    project: &Project,
     kind_filter: Option<UnitKind>,
     scope: Option<&PathScope>,
-) -> Result<Vec<Unit>> {
-    let walker = SourceWalker::new(store.root());
-    let mut all_units = Vec::new();
-
-    for file_path in walker.walk() {
-        if let Some(scope) = scope {
-            if !scope.matches(&file_path) {
-                continue;
-            }
-        }
-        if let Ok(Some(entry)) = store.load_entry(&file_path) {
-            for unit in entry.units {
-                if let Some(ref filter) = kind_filter {
-                    if &unit.kind != filter {
-                        continue;
-                    }
-                }
-                all_units.push(unit);
-            }
-        }
-    }
-
-    Ok(all_units)
+) -> Vec<Unit> {
+    project
+        .extract()
+        .into_iter()
+        .filter(|file| {
+            scope.is_none_or(|s| s.matches(&project.root().join(&file.path)))
+        })
+        .flat_map(|file| file.units)
+        .filter(|unit| kind_filter.as_ref().is_none_or(|k| &unit.kind == k))
+        .collect()
 }
 
 /// Handle the 'ls' command to list symbols
@@ -50,7 +37,7 @@ pub fn handle_ls(
     explicit_root: Option<&Path>,
 ) -> Result<()> {
     let root = find_project_root(path, explicit_root);
-    let store = CacheStore::open(&root)?;
+    let project = Project::open(&root);
     let kind_filter = kind_filter.map(|k| parse_unit_kind(&k)).transpose()?;
 
     let cwd = env::current_dir()?;
@@ -59,7 +46,7 @@ pub fn handle_ls(
         None => bail!("Path '{}' does not exist", path.display()),
     };
 
-    let all_units = collect_units(&store, kind_filter, Some(&scope))?;
+    let all_units = collect_units(&project, kind_filter, Some(&scope));
 
     match format {
         OutputFormat::Text => print_ls_text(&all_units),
@@ -71,7 +58,7 @@ pub fn handle_ls(
 
 fn print_ls_text(all_units: &[Unit]) {
     if all_units.is_empty() {
-        println!("No symbols found. Run 'mdlr check' first.");
+        println!("No symbols found.");
         return;
     }
 
@@ -115,22 +102,18 @@ fn print_ls_json(all_units: &[Unit]) -> Result<()> {
     Ok(())
 }
 
-/// Find a unit by symbol ID in the cache.
-fn find_unit(store: &CacheStore, symbol: &str) -> Result<Unit> {
-    let walker = SourceWalker::new(store.root());
-    for file_path in walker.walk() {
-        if let Ok(Some(entry)) = store.load_entry(&file_path) {
-            for unit in entry.units {
-                if unit.id == symbol {
-                    return Ok(unit);
-                }
-            }
-        }
-    }
-    bail!(
-        "Symbol '{}' not found. Run 'mdlr ls' to see available symbols.",
-        symbol
-    )
+/// Find a unit by symbol ID.
+fn find_unit(project: &Project, symbol: &str) -> Result<Unit> {
+    project
+        .extract()
+        .into_iter()
+        .flat_map(|file| file.units)
+        .find(|unit| unit.id == symbol)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "Symbol '{symbol}' not found. Run 'mdlr ls' to see available symbols."
+            )
+        })
 }
 
 /// Handle the 'get' command to retrieve a symbol
@@ -140,11 +123,10 @@ pub fn handle_get(
     explicit_root: Option<&Path>,
 ) -> Result<()> {
     let root = find_project_root(Path::new("."), explicit_root);
-    let store = CacheStore::open(&root)?;
-    let unit = find_unit(&store, symbol)?;
+    let project = Project::open(&root);
+    let unit = find_unit(&project, symbol)?;
 
-    // Read the source file and extract the span
-    let source_path = store.root().join(&unit.file);
+    let source_path = project.root().join(&unit.file);
     let source = fs::read_to_string(&source_path)?;
     let lines: Vec<&str> = source.lines().collect();
 
@@ -189,9 +171,8 @@ pub fn parse_unit_kind(s: &str) -> Result<UnitKind> {
         "function" | "fn" => Ok(UnitKind::Function),
         "method" => Ok(UnitKind::Method),
         "struct" => Ok(UnitKind::Struct),
-        "module" | "mod" => Ok(UnitKind::Module),
         _ => bail!(
-            "Unknown unit kind '{}'. Valid kinds: function, method, struct, module",
+            "Unknown unit kind '{}'. Valid kinds: function, method, struct",
             s
         ),
     }
@@ -212,29 +193,11 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
-    /// Create a source file and its corresponding cache entry holding one
-    /// function unit, so the walker finds the file and `load_entry` succeeds.
-    fn seed_unit(store: &CacheStore, rel: &str) {
-        let source = store.root().join(rel);
+    /// Write a TypeScript file defining one function, `placeholder`.
+    fn seed_unit(root: &Path, rel: &str) {
+        let source = root.join(rel);
         fs::create_dir_all(source.parent().unwrap()).unwrap();
-        fs::write(&source, "fn placeholder() {}\n").unwrap();
-
-        let entry = serde_json::json!({
-            "source_path": rel,
-            "units": [{
-                "id": format!("{}::placeholder", rel),
-                "kind": "Function",
-                "file": rel,
-                "span": {"start_line": 1, "start_col": 0, "end_line": 1, "end_col": 0},
-                "reads": [], "writes": [], "calls": [], "tags": []
-            }],
-            "cached_at": 0
-        });
-
-        let cache_path = store.cache_path(&source);
-        fs::create_dir_all(cache_path.parent().unwrap()).unwrap();
-        fs::write(&cache_path, serde_json::to_string(&entry).unwrap())
-            .unwrap();
+        fs::write(&source, "function placeholder() {}\n").unwrap();
     }
 
     fn ids(units: &[Unit]) -> Vec<String> {
@@ -247,34 +210,34 @@ mod tests {
     #[test]
     fn collect_units_scoped_to_directory() {
         let temp = TempDir::new().unwrap();
-        let store = CacheStore::open(temp.path()).unwrap();
-        seed_unit(&store, "src/a.rs");
-        seed_unit(&store, "src/b.rs");
-        seed_unit(&store, "lib/c.rs");
+        seed_unit(temp.path(), "src/a.ts");
+        seed_unit(temp.path(), "src/b.ts");
+        seed_unit(temp.path(), "lib/c.ts");
+        let project = Project::open(temp.path());
 
         // Reproduces issue #1: without scoping, every unit is returned.
-        let all = collect_units(&store, None, None).unwrap();
+        let all = collect_units(&project, None, None);
         assert_eq!(all.len(), 3);
 
         let scope =
-            PathScope::classify(Path::new("src"), store.root()).unwrap();
-        let scoped = collect_units(&store, None, Some(&scope)).unwrap();
+            PathScope::classify(Path::new("src"), project.root()).unwrap();
+        let scoped = collect_units(&project, None, Some(&scope));
         assert_eq!(
             ids(&scoped),
-            vec!["src/a.rs::placeholder", "src/b.rs::placeholder"]
+            vec!["src/a.ts::placeholder", "src/b.ts::placeholder"]
         );
     }
 
     #[test]
     fn collect_units_scoped_to_file() {
         let temp = TempDir::new().unwrap();
-        let store = CacheStore::open(temp.path()).unwrap();
-        seed_unit(&store, "src/a.rs");
-        seed_unit(&store, "src/b.rs");
+        seed_unit(temp.path(), "src/a.ts");
+        seed_unit(temp.path(), "src/b.ts");
+        let project = Project::open(temp.path());
 
-        let scope =
-            PathScope::classify(Path::new("src/a.rs"), store.root()).unwrap();
-        let scoped = collect_units(&store, None, Some(&scope)).unwrap();
-        assert_eq!(ids(&scoped), vec!["src/a.rs::placeholder"]);
+        let scope = PathScope::classify(Path::new("src/a.ts"), project.root())
+            .unwrap();
+        let scoped = collect_units(&project, None, Some(&scope));
+        assert_eq!(ids(&scoped), vec!["src/a.ts::placeholder"]);
     }
 }

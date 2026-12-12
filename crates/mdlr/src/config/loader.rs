@@ -92,7 +92,7 @@ disabled_metrics:
     fn test_load_ignores_unknown_metric_keys() {
         // Configs may name metrics this build does not compute, in
         // `thresholds`, in `disabled_metrics`, and as their own sections
-        // (`cpd`, `display`, `hub`, `inlined`); they load and are ignored.
+        // (`display`, `hub`, `inlined`); they load and are ignored.
         let temp = TempDir::new().unwrap();
         write_config(
             temp.path(),
@@ -103,11 +103,6 @@ thresholds:
     good: 3
     fair: 4
     poor: 5
-  duplication_pct:
-    excellent: 3
-    good: 5
-    fair: 10
-    poor: 20
   cyclomatic:
     excellent: 4
     good: 8
@@ -128,8 +123,6 @@ thresholds:
     good: 8
     fair: 12
     poor: 20
-cpd:
-  min_tokens: 75
 display:
   mode: label
 hub:
@@ -139,7 +132,6 @@ inlined:
   min_exclusive_fanout: 3
 disabled_metrics:
   - lcom
-  - duplication_pct
   - cyclomatic
   - fan_out
   - params
@@ -156,7 +148,6 @@ disabled_metrics:
         assert_eq!(config.thresholds.cognitive.excellent, 4.0);
         for name in [
             "lcom",
-            "duplication_pct",
             "cyclomatic",
             "params",
             "max_scope",
@@ -171,6 +162,16 @@ disabled_metrics:
         }
         assert!(!config.is_disabled("cognitive"));
         assert!(!config.is_disabled("function_size"));
+    }
+
+    #[test]
+    fn test_load_cpd_min_tokens() {
+        let temp = TempDir::new().unwrap();
+        write_config(temp.path(), "cpd:\n  min_tokens: 75\n");
+        assert_eq!(load_from_dir(temp.path()).unwrap().cpd.min_tokens, 75);
+        let temp = TempDir::new().unwrap();
+        write_config(temp.path(), "disabled_metrics: []\n");
+        assert_eq!(load_from_dir(temp.path()).unwrap().cpd.min_tokens, 50);
     }
 
     #[test]

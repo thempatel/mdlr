@@ -336,13 +336,11 @@ mod tests {
                 end_line: end,
                 end_col: 0,
             },
-            reads: vec![],
-            writes: vec![],
             calls: vec![],
-            tags: vec![],
             parent: None,
             cognitive_complexity: 0,
             partial: false,
+            forwards_to_super: false,
         }
     }
 

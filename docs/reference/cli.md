@@ -4,6 +4,7 @@
 
 | Option | Description |
 |--------|-------------|
+| `--root <DIR>` | Project root. Default: the nearest folder, from the current directory up, that holds `.git` |
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
 
@@ -14,18 +15,19 @@
 Run analysis and display metrics.
 
 ```bash
-mdlr check [target] [-k <count>] [--pretty] [--format <format>] [-A] [-f <dir>] [-q] [--cov <path>]...
+mdlr check [target] [-k <count>] [--pretty] [--format <format>] [-A] [-f <dir>] [-q] [--timing] [--cov <path>]...
 ```
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | `target` | `.` | Path (file/directory) or fully qualified symbol ID to analyze |
-| `-k` | `10` | Max opportunities to show per metric (-1 for all) |
+| `-k` | `10` | Max rows to show, worst first across all metrics (-1 for all). Text output only |
 | `--pretty` | false | Pretty print as aligned table |
 | `--format` | `text` | Output format: `text` or `json` |
 | `-A, --all` | false | Analyze all files even when on a branch |
 | `-f, --filter` | - | Scope analysis to a specific directory (combines with diff/all mode) |
 | `-q, --quiet` | false | Suppress progress display (progress is shown by default when stderr is a TTY) |
+| `--timing` | false | Print how long each phase took |
 | `--cov <PATH>` | - | LCOV coverage file to overlay onto changed files. Repeatable: pass `--cov` once per file and they are merged. Adds two metrics: `line_cov` (per-function %) and `uncov_branches` (per-function untaken-branch count, only when the lcov has BRDA records). In text output, also ranks the least-covered unit first within each metric's severity bucket (`--format json` ordering is unchanged) — see [line coverage](../metrics/line-coverage.md#effect-on-ranking) and [uncovered branches](../metrics/uncov-branches.md). |
 
 By default, `check` runs in **diff mode**, picking one of three scopes by precedence:
@@ -38,7 +40,9 @@ A unit is in scope when any changed line falls within its span — parents inclu
 
 Diff mode only filters what is *displayed*: metrics are always computed over the full project graph, so the caller count behind `function_size`'s low side includes callers everywhere. Use `-A` to force analyzing (and displaying) everything. Use `-f` to scope metrics to a specific directory — this works in both diff and all modes.
 
-Running `check` extracts all files and writes results to the cache.
+Running `check` parses every source file from scratch; nothing is cached.
+
+It reports `function_size`, `cognitive` and `duplication_pct`, plus `line_cov` and `uncov_branches` with `--cov`. Text output is one row per finding: metric, symbol, value and bucket. Rows are sorted by bucket, worst first, and `-k` keeps the first k; they are then grouped by metric. JSON output has every metric's full distribution with max, mean and p90, and ignores `-k`. See [Metrics overview](../metrics/overview.md).
 
 **Examples:**
 
@@ -57,13 +61,13 @@ mdlr check ./src/metrics
 mdlr check ./src/main.rs
 
 # Analyze a specific function
-mdlr check "src/main.rs::handle_check"
+mdlr check "mdlr::check::handle_check"
 
-# Analyze a method in an impl block
-mdlr check "src/cache/store.rs::impl CacheStore::load_entry"
+# Analyze a method
+mdlr check "mdlr::project::Project::extract"
 
-# Analyze an impl block
-mdlr check "src/cache/store.rs::impl CacheStore"
+# Analyze a struct
+mdlr check "mdlr::project::Project"
 
 # Scope to a directory (all mode)
 mdlr check -A -f src/metrics
@@ -122,11 +126,10 @@ Starting from the changed functions and methods, `impact` walks call edges from 
 | method with no callers | The method is a root. It may be called through a trait or dynamic dispatch, so its real callers are not traced |
 | extraction was incomplete | The extractor could not fully analyze the unit, so its calls may be missing |
 | struct | The struct is in the change. Code that uses the type without calling its methods is not traced |
-| module | Top-level module code is not traced |
 
 `graph` holds the full affected subgraph: every reached unit with its `depth` (call hops from the nearest changed unit) and the call edges between them.
 
-Known limits: closures stored in data and dynamic calls in TS/Python are not in the graph. In Rust, a function used as a value (passed as an argument or stored in a table inside a function body) counts as a call; one stored in a top-level `const` or `static` does not. The extractor loads only the workspace's own crates, so std macros (`format!`, `println!`, `vec!`) can't be expanded: free functions called in their arguments are found, but method calls and `Type::f()` calls there are not. Code under `#[cfg(test)]` is not traced. Calls between crates of the workspace are resolved. Calls matched by name only match units in the same language.
+Known limits: mdlr reads syntax only, so calls that need type information or run through dynamic dispatch can be missing, and TypeScript and Python calls are matched by name. Code under `#[cfg(test)]` is not traced. Calls matched by name only match units in the same language. See [languages](languages.md) for what each language resolves.
 
 **Examples:**
 
@@ -175,7 +178,7 @@ mdlr::main  [crates/mdlr/src/main.rs]
     "nodes": [
       {"id": "mdlr::check::CheckContext::new", "file": "crates/mdlr/src/check.rs", "depth": 0},
       {"id": "mdlr::check::handle_check", "file": "crates/mdlr/src/check.rs", "depth": 1},
-      {"id": "mdlr::impact::handle_impact", "file": "crates/mdlr/src/impact.rs", "depth": 1},
+      {"id": "mdlr::impact::handle_impact", "file": "crates/mdlr/src/impact/mod.rs", "depth": 1},
       {"id": "mdlr::main", "file": "crates/mdlr/src/main.rs", "depth": 2}
     ],
     "edges": [
@@ -199,7 +202,7 @@ mdlr ls [path] [--kind <kind>] [--format <format>]
 | Option | Default | Description |
 |--------|---------|-------------|
 | `path` | `.` | Directory or file to list symbols from |
-| `--kind` | - | Filter by unit kind: `function`, `struct`, `trait`, `impl`, `module` |
+| `--kind` | - | Filter by unit kind: `function`, `method`, `struct` |
 | `--format` | `text` | Output format: `text` or `json` |
 
 **Examples:**
@@ -251,3 +254,42 @@ mdlr get compute
 # Get symbol as JSON
 mdlr get compute --format json
 ```
+
+---
+
+### metrics
+
+List the metrics `check` reports, or show one metric's description and thresholds. Metrics turned off in `disabled_metrics` are marked `(disabled)`.
+
+```bash
+mdlr metrics ls
+mdlr metrics get duplication_pct
+```
+
+---
+
+### prompt
+
+Print the markdown brief that tells a coding agent how to run `check`, work the list and verify its changes with `impact`.
+
+```bash
+mdlr prompt
+```
+
+---
+
+### ignore
+
+Stop reporting one metric for one symbol. Ignores are saved in `.mdlr/ignores.json`. The command only runs from an interactive terminal, so an agent cannot silence its own findings.
+
+```bash
+mdlr ignore <metric> <symbol> [--remove]
+mdlr ignore --list
+```
+
+| Option | Description |
+|--------|-------------|
+| `metric` | `function_size`, `cognitive` or `duplication_pct` |
+| `symbol` | Symbol ID, as `check` prints it |
+| `--remove` | Remove the ignore instead of adding it |
+| `--list` | List all ignores |

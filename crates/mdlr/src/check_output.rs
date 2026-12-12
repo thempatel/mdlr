@@ -5,7 +5,6 @@
 use anyhow::Result;
 use std::io::Write;
 
-use crate::cache::CacheStore;
 use crate::check::{CheckFilter, ComputedMetrics, ScopeInfo};
 use crate::check_scope::describe_scope;
 use crate::cli::OutputFormat;
@@ -15,11 +14,13 @@ use crate::json_output::{build_complexity_json, unit_map};
 use crate::metrics_rows::{
     MetricSpecs, MetricsBundle, RowSelection, collect_metric_rows,
 };
+use crate::project::Project;
 
 fn metrics_bundle(computed: &ComputedMetrics) -> MetricsBundle<'_> {
     MetricsBundle {
         complexity: &computed.complexity,
         caller_counts: &computed.caller_counts,
+        duplication: computed.duplication.as_ref(),
         coverage: computed.coverage.as_ref(),
     }
 }
@@ -29,7 +30,7 @@ pub(crate) struct RenderArgs<'a> {
     pub format: OutputFormat,
     pub k: i32,
     pub pretty: bool,
-    pub entry_count: usize,
+    pub file_count: usize,
     pub filter: &'a CheckFilter,
     pub scope: Option<&'a DisplayScope>,
 }
@@ -39,7 +40,7 @@ pub(crate) fn render(
     computed: &ComputedMetrics,
     config: &config::Config,
     args: &RenderArgs,
-    store: &CacheStore,
+    project: &Project,
 ) -> anyhow::Result<()> {
     let scope_info = describe_scope(args.filter, args.scope);
     match args.format {
@@ -52,7 +53,7 @@ pub(crate) fn render(
                 filter: args.filter,
                 scope: &scope_info,
             },
-            store,
+            project,
         ),
         OutputFormat::Json => {
             format_json_output(computed, config, args, &scope_info)
@@ -79,14 +80,14 @@ fn format_text_output(
     computed: &ComputedMetrics,
     config: &config::Config,
     opts: &TextOptions,
-    store: &CacheStore,
+    project: &Project,
 ) -> Result<()> {
     // Diff mode switches scope silently on git state; always say which scope
     // this run reported on.
     println!("scope: {}", opts.scope.description);
 
     let bundle = metrics_bundle(computed);
-    let ignores = store.ignores().load_ignores().unwrap_or_default();
+    let ignores = project.ignores().load_ignores().unwrap_or_default();
     let rows = collect_metric_rows(
         &bundle,
         config,
@@ -142,7 +143,7 @@ fn format_json_output(
             "description": scope.description,
         },
         "files": {
-            "extracted": args.entry_count,
+            "extracted": args.file_count,
         },
         "units": computed.graph.units.len(),
         "partial_units": partial_count,
@@ -169,6 +170,10 @@ fn build_metrics_json(
             &computed.caller_counts,
         ),
     });
+    if let Some(dup) = computed.duplication.as_ref() {
+        metrics["duplication"] =
+            crate::json_output::build_duplication_json(dup, config, &units);
+    }
     if let Some(cov) = computed.coverage.as_ref() {
         metrics["coverage"] = crate::json_output::build_coverage_json(cov);
     }
