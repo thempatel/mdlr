@@ -87,9 +87,10 @@ export class {name} extends BaseService<{model}> {{
 }
 
 /// Services whose constructors only call `super()` repeat the same tokens
-/// from class to class, but each constructor holds too few of them to count.
+/// from class to class, but there is nothing in those constructors to share.
+/// The copied methods next to them still count.
 #[test]
-fn short_constructors_shared_by_many_classes_are_not_duplicated() {
+fn constructors_that_only_call_super_are_not_duplicated() {
     let files: Vec<(String, String)> =
         ["Agency", "Variation", "Offer", "Test"]
             .iter()
@@ -104,6 +105,66 @@ fn short_constructors_shared_by_many_classes_are_not_duplicated() {
         dup.keys().all(|id| !id.ends_with("::constructor")),
         "constructors flagged: {dup:?}"
     );
+    assert_eq!(dup.get("Offer.service.ts::OfferService::findOne"), Some(&100));
+}
+
+#[test]
+fn copied_constructors_with_logic_are_duplicated() {
+    let class = |name: &str| {
+        format!(
+            "
+export class {name} {{
+  constructor(orders: Order[]) {{
+    let count = 0;
+    let sum = 0;
+    for (const order of orders) {{
+      if (order.status === 'paid') {{
+        count += 1;
+        sum += order.amount * (1 - order.discount);
+      }}
+    }}
+    this.summary = {{ count, sum, average: count > 0 ? sum / count : 0 }};
+  }}
+}}
+"
+        )
+    };
+    let dup = duplication(&[("a.ts", &class("A")), ("b.ts", &class("B"))]);
+    assert_eq!(dup.get("a.ts::A::constructor"), Some(&100));
+}
+
+#[test]
+fn python_init_that_only_calls_super_is_not_duplicated() {
+    let service = |name: &str| {
+        format!(
+            "
+class {name}(BaseService):
+    def __init__(self, org_id):
+        \"\"\"Bind the service to one org.\"\"\"
+        super().__init__(org_id=org_id, model={name}Model)
+
+    def find_one(self, item_id):
+        return self.repository.find_one(where={{'id': item_id, 'org_id': self.org_id}})
+"
+        )
+    };
+    let files: Vec<(String, String)> = ["agency", "offer", "variation"]
+        .iter()
+        .map(|m| {
+            (
+                format!("{m}.py"),
+                service(&format!("{}Service", m.to_uppercase())),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, &str)> =
+        files.iter().map(|(p, s)| (p.as_str(), s.as_str())).collect();
+    let dup = duplication(&files);
+    assert!(
+        dup.keys().all(|id| !id.ends_with(".__init__")),
+        "constructors flagged: {dup:?}"
+    );
+    assert_eq!(dup.get("offer::OFFERService.find_one"), Some(&100), "{dup:?}");
 }
 
 #[test]

@@ -150,8 +150,7 @@ pub const METRIC_NAMES: &[&str] = &[
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CpdConfig {
-    /// Fewest tokens a copied block, and a unit's share of it, must have to
-    /// count (default: 50).
+    /// Fewest tokens a copied block must have to count (default: 50).
     pub min_tokens: usize,
 }
 

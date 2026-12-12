@@ -255,6 +255,8 @@ impl<'t> Extractor<'_, 't> {
                     body,
                     Some(parent.clone()),
                 );
+                method.forwards_to_super = name == "constructor"
+                    && body.is_some_and(only_calls_super);
                 // A method starts at its first decorator.
                 let mut first = member;
                 while let Some(prev) = first.prev_named_sibling() {
@@ -385,4 +387,22 @@ fn number_name(raw: &str) -> String {
         u64::from_str_radix(&digits[2..], radix).ok().map(|v| v as f64)
     };
     value.map_or_else(|| raw.to_string(), |v| v.to_string())
+}
+
+/// Whether a function body's only statement is a `super(...)` call.
+fn only_calls_super(body: Node) -> bool {
+    let mut cursor = body.walk();
+    let mut statements =
+        body.named_children(&mut cursor).filter(|n| n.kind() != "comment");
+    let (Some(statement), None) = (statements.next(), statements.next())
+    else {
+        return false;
+    };
+    statement.kind() == "expression_statement"
+        && statement.named_child(0).is_some_and(|call| {
+            call.kind() == "call_expression"
+                && call
+                    .child_by_field_name("function")
+                    .is_some_and(|f| f.kind() == "super")
+        })
 }

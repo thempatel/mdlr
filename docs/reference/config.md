@@ -76,7 +76,7 @@ cpd:
   min_tokens: 50
 ```
 
-`min_tokens` is the fewest tokens a copied block must have to count, and the fewest of its tokens a unit must hold to be charged for it. See [Duplication](../metrics/duplication.md).
+`min_tokens` is the fewest tokens a copied block must have to count. See [Duplication](../metrics/duplication.md).
 
 ### Disabling Metrics
 

@@ -168,6 +168,10 @@ impl Extractor<'_> {
             calls::block(body, self.src),
             cognitive::block(body, 0),
         );
+        if self.class_depth > 0 && name == "__init__" {
+            let unit = self.units.last_mut().expect("just pushed");
+            unit.forwards_to_super = only_calls_super(body, self.src);
+        }
         self.scopes.push(name.to_string());
         self.visit_body(body);
         self.scopes.pop();
@@ -246,4 +250,31 @@ fn assigned_value(assignment: Node) -> Option<Node> {
         right = right.child_by_field_name("right")?;
     }
     Some(right)
+}
+
+/// Whether a function body, after any docstring, is only a
+/// `super().__init__(...)` call.
+fn only_calls_super(body: Node, src: &str) -> bool {
+    let mut statements = children(body).into_iter().skip_while(|s| {
+        s.kind() == "expression_statement"
+            && s.named_child(0).is_some_and(|e| e.kind() == "string")
+    });
+    let (Some(statement), None) = (statements.next(), statements.next())
+    else {
+        return false;
+    };
+    let call = statement.named_child(0).filter(|c| c.kind() == "call");
+    let method = call
+        .and_then(|c| c.child_by_field_name("function"))
+        .filter(|f| f.kind() == "attribute");
+    method.is_some_and(|m| {
+        let object = m.child_by_field_name("object");
+        let attribute = m.child_by_field_name("attribute");
+        attribute.is_some_and(|a| text(a, src) == "__init__")
+            && object.is_some_and(|o| {
+                o.kind() == "call"
+                    && o.child_by_field_name("function")
+                        .is_some_and(|f| text(f, src) == "super")
+            })
+    })
 }

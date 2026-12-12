@@ -6,13 +6,11 @@
 
 1. **Tokens.** Each file's syntax tree is flattened into tokens. Comments are dropped. Every identifier becomes `$ID` and every number or string becomes `$LIT`, so a copy with renamed variables or changed constants still matches. Names that the grammar treats as keywords but that act as names also become `$ID`: Rust `self`, `super`, `crate` and primitive types, TypeScript built-in types such as `string`, and Go `nil`, `true`, `false` and `iota`.
 2. **Matching.** Every run of `cpd.min_tokens` tokens (default 50) is hashed. Runs with the same hash are compared, and each match is extended as far as the tokens keep matching. Copies are looked for across the whole project, and within a single file, whatever folder or diff `check` is limited to.
-3. **Attribution.** Each line of a copy, from its first token to its last, belongs to the smallest unit whose span holds it. A unit is charged for its lines of a copy only when it holds at least `cpd.min_tokens` of the copy's tokens. Its value is its charged lines divided by its total lines.
+3. **Attribution.** Each line of a copy, from its first token to its last, belongs to the smallest unit whose span holds it. A unit's value is its copied lines divided by its total lines.
 
-The rule in step 3 keeps short look-alike functions out of the results. Suppose fifty service classes each start with the same constructor, which only calls `super()`. The copy covers each class header and constructor, but each constructor holds only about 20 of its tokens, so no constructor is flagged. A function of at least `min_tokens` tokens that really was copied is still flagged.
+Constructors whose only statement calls the parent constructor (`super(...)` in TypeScript and JavaScript, `super().__init__(...)` in Python, after an optional docstring) are not reported. Fifty service classes that each start with such a constructor repeat the same tokens, but there is nothing in those constructors to share. Methods copied between the same classes are still reported, however short.
 
 Blank and comment lines inside a copy count as copied, so a fully copied function scores 100%. Lines outside every unit, such as a duplicated import block, are not counted.
-
-A doc comment is part of its function's span but not of any copy unless the copy runs through it. So a copied function with a long doc comment, whose copy starts at its signature, can score well under 100%.
 
 ## Excluding code
 
@@ -44,7 +42,7 @@ duplication_pct  packages/eslint-plugin/src/rules/no-use-before-define.ts::isOut
 
 ```yaml
 cpd:
-  min_tokens: 50   # fewest tokens a copy, and a unit's part of it, must have
+  min_tokens: 50   # fewest tokens a copy must have
 thresholds:
   duplication_pct:
     excellent: 3

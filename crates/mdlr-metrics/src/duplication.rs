@@ -6,11 +6,10 @@
 //! windows with equal hashes are compared, and each match is extended as far
 //! as the tokens keep matching.
 //!
-//! A unit is charged only for the part of a copy that falls inside it, and
-//! only when that part is at least `min_tokens` tokens long. A copy that
-//! spans many small units, such as the same three-line constructor followed
-//! by the same methods in two classes, charges none of them: each holds too
-//! little of it to be worth extracting on its own.
+//! Each line of a copy, from its first token to its last, is charged to the
+//! innermost unit whose span holds it. Constructors that only call `super()`
+//! are not reported: they repeat from class to class, but there is nothing
+//! in them to share.
 
 use crate::complexity::DistributionMetrics;
 use mdlr_core::{Token, Unit};
@@ -50,7 +49,7 @@ pub fn compute_duplication(
     min_tokens: usize,
 ) -> DistributionMetrics {
     let copies = find_copies(files, min_tokens);
-    let percentages = attribute(files, units, &copies, min_tokens);
+    let percentages = attribute(files, units, &copies);
     DistributionMetrics::from_counts(percentages)
 }
 
@@ -181,17 +180,17 @@ fn run_contains(outer: &Run, inner: &Run) -> bool {
 }
 
 /// Each unit's duplicated lines as a percentage of its span, for units with
-/// any. Each line of a copy belongs to the innermost unit whose span holds
-/// it; a unit gets its lines of a copy only when it holds at least
-/// `min_tokens` of the copy's tokens.
+/// any, leaving out constructors that only call `super()`.
 fn attribute(
     files: &[FileTokens],
     units: &[Unit],
     copies: &[(Run, Run)],
-    min_tokens: usize,
 ) -> HashMap<String, usize> {
     let mut out: HashMap<String, usize> = HashMap::new();
-    for (unit, lines) in charged_lines(files, units, copies, min_tokens) {
+    for (unit, lines) in charged_lines(files, units, copies) {
+        if units[unit].forwards_to_super {
+            continue;
+        }
         let span = &units[unit].span;
         let len = span.end_line - span.start_line + 1;
         let pct = (lines.len() * 100 + len / 2) / len;
@@ -204,12 +203,13 @@ fn attribute(
     out
 }
 
-/// The duplicated lines charged to each unit, by index into `units`.
+/// The duplicated lines charged to each unit, by index into `units`: each
+/// line of a copy, blank and comment lines included, goes to the innermost
+/// unit whose span holds it.
 fn charged_lines(
     files: &[FileTokens],
     units: &[Unit],
     copies: &[(Run, Run)],
-    min_tokens: usize,
 ) -> HashMap<usize, HashSet<u32>> {
     let file_index: HashMap<&Path, usize> =
         files.iter().enumerate().map(|(i, f)| (f.path, i)).collect();
@@ -230,28 +230,13 @@ fn charged_lines(
             .or_insert_with(|| innermost_by_line(units, file_units));
         let tokens = &files[run.file].tokens[run.start..run.start + run.len];
         let (first, last) = (tokens[0].line, tokens[tokens.len() - 1].line);
-        for (unit, count) in shares(tokens, owner) {
-            if count < min_tokens {
-                continue;
+        for line in first..=last {
+            if let Some(Some(unit)) = owner.get(line as usize) {
+                charged.entry(*unit).or_default().insert(line);
             }
-            // Blank and comment-only lines inside the copy count too.
-            let lines = (first..=last)
-                .filter(|&l| owner.get(l as usize) == Some(&Some(unit)));
-            charged.entry(unit).or_default().extend(lines);
         }
     }
     charged
-}
-
-/// How many of `tokens` each unit holds, given each line's innermost unit.
-fn shares(tokens: &[Token], owner: &[Option<usize>]) -> HashMap<usize, usize> {
-    let mut shares: HashMap<usize, usize> = HashMap::new();
-    for token in tokens {
-        if let Some(Some(unit)) = owner.get(token.line as usize) {
-            *shares.entry(*unit).or_default() += 1;
-        }
-    }
-    shares
 }
 
 /// For each line of a file, the index of the smallest unit whose span holds

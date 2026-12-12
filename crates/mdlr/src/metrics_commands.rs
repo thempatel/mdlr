@@ -19,7 +19,7 @@ const METRIC_DESCRIPTIONS: &[(&str, &str)] = &[
     ),
     (
         "duplication_pct",
-        "Percentage of a unit's lines that are part of a block copied elsewhere in the project (copy-paste detection on normalized tokens: renamed identifiers and changed literals still match). A unit counts only the part of a copy inside it, and only when that part is at least `cpd.min_tokens` tokens (default 50), so short look-alike functions such as constructors that only call `super()` are not flagged. Duplicated lines go to the innermost unit containing them. High values indicate copy-pasted code that should become a shared function.",
+        "Percentage of a unit's lines that are part of a block copied elsewhere in the project (copy-paste detection on normalized tokens: renamed identifiers and changed literals still match). Copies are at least `cpd.min_tokens` tokens (default 50). Duplicated lines go to the innermost unit containing them. Constructors that only call `super()` are not reported. High values indicate copy-pasted code that should become a shared function.",
     ),
     (
         "line_cov",

@@ -40,5 +40,6 @@ pub(crate) fn new_unit(
         parent,
         cognitive_complexity,
         partial: node.has_error(),
+        forwards_to_super: false,
     }
 }

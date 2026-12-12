@@ -211,6 +211,7 @@ mod tests {
             parent: None,
             cognitive_complexity: 0,
             partial: false,
+            forwards_to_super: false,
         }
     }
 

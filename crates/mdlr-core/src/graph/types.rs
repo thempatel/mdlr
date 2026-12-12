@@ -35,6 +35,11 @@ pub struct Unit {
     /// partly recovered parse tree.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub partial: bool,
+    /// True for a constructor whose only statement calls the parent class's
+    /// constructor. Such constructors repeat from class to class but cannot
+    /// be shared, so `duplication_pct` does not report them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forwards_to_super: bool,
 }
 
 /// `from` calls `to`.
