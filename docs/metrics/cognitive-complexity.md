@@ -25,14 +25,16 @@ The cost of a construct = `1 (inherent) + nesting_depth (structural penalty)`.
 
 The languages differ in a few places:
 
-| | Rust | TypeScript / JS | Python | Go |
-|---|---|---|---|---|
-| Also scores 1 + nesting | — | ternary, `catch` | conditional expression, each `except` | type switch, `select` |
-| `else if` / `elif` | 1 + nesting | the inner `if` scores at the first `if`'s depth | 1 | 1 + nesting |
-| Closures / lambdas | body one level deeper | not counted toward the unit | body one level deeper | counted at the current depth |
-| Not walked | macro arguments | — | — | `if`/`switch` initializers, `for` init and post clauses |
+| | Rust | TypeScript / JS | Python | Go | Swift |
+|---|---|---|---|---|---|
+| Also scores 1 + nesting | — | ternary, `catch` | conditional expression, each `except` | type switch, `select` | ternary, `catch` |
+| `else if` / `elif` | 1 + nesting | the inner `if` scores at the first `if`'s depth | 1 | 1 + nesting | the inner `if` scores at the first `if`'s depth |
+| Closures / lambdas | body one level deeper | not counted toward the unit | body one level deeper | counted at the current depth | counted at the current depth |
+| Not walked | macro arguments | — | — | `if`/`switch` initializers, `for` init and post clauses | — |
 
-A function declared inside a function body (`function f() {}`, `def f():`, `fn f() {}`) adds nothing to the enclosing function's score. In TypeScript and Python it is a unit with its own score; in Rust it is not analyzed.
+Swift's `guard` adds 1 at any depth, because it exits early instead of nesting. `guard let self else { ... }` adds nothing. Closures don't add depth, so an `if` inside `VStack { HStack { ... } }` scores the same as one at the top of `body`.
+
+A function declared inside a function body (`function f() {}`, `def f():`, `fn f() {}`) adds nothing to the enclosing function's score. In TypeScript, Python and Swift it is a unit with its own score; in Rust it is not analyzed.
 
 ## Thresholds
 

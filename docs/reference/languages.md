@@ -1,6 +1,6 @@
 # Languages
 
-mdlr parses Rust, TypeScript/JavaScript, Python and Go with [tree-sitter](https://tree-sitter.github.io/). It reads syntax only: there's no compiler, no type checker and no cache. Every run parses all source files that git doesn't ignore, in parallel, and skips hidden files and folders.
+mdlr parses Rust, TypeScript/JavaScript, Python, Go and Swift with [tree-sitter](https://tree-sitter.github.io/). It reads syntax only: there's no compiler, no type checker and no cache. Every run parses all source files that git doesn't ignore, in parallel, and skips hidden files and folders.
 
 Each language gives mdlr three things per unit (function, method, struct/class):
 
@@ -18,6 +18,7 @@ Every file also gives its tokens, the leaves of its syntax tree, which `duplicat
 | TypeScript/JS | `.ts`, `.tsx`, `.js`, `.jsx` | `path/file.ts::Class::method` | none; matched by name |
 | Python | `.py`, `.pyi` | `pkg.module::Class.method` | none; matched by name |
 | Go | `.go` | `dir/file.go::Type::Method` | same package, imports, typed receivers |
+| Swift | `.swift` | `dir/file.swift::Type::method(label:)` | whole project, typed receivers, argument labels |
 
 ## Rust
 
@@ -89,7 +90,50 @@ Build constraints (`//go:build`, `_GOOS`/`_GOARCH` file suffixes) are evaluated 
 - Methods of interfaces.
 - Calls into packages outside the module (these are dropped).
 
+## Swift
+
+**Which files:** all of them, tests included, except:
+- anything under `Pods`, `Carthage`, `DerivedData` or `SourcePackages`
+- generated files: `*.generated.swift`, `*.pb.swift`, `*.graphql.swift`
+
+Every branch of `#if` is analyzed. Objective-C is not supported.
+
+**Units:**
+- Functions, initializers, `deinit` and subscripts, including functions nested in others. An initializer with an empty body is not a unit.
+- Properties with code: computed ones (such as a SwiftUI `body`), those with `willSet`/`didSet`, and those set to a closure (`lazy var label: UILabel = { ... }()`). One unit covers all of a property's accessors.
+- Classes, structs, enums, actors and protocols (as structs).
+
+Protocol requirements, plain stored properties, enum cases, `#Preview` and top-level statements in `main.swift` are not units.
+
+**Ids:** functions use Swift's full name, so methods that differ only in their labels stay apart:
+
+```
+App/FeedVC.swift::FeedVC::tableView(_:cellForRowAt:)
+App/FeedVC.swift::FeedVC::tableView(_:didSelectRowAt:)
+App/FeedView.swift::FeedView::body
+```
+
+Quote these ids in a shell. An extension's members take the extension's file and the extended type's name. When an id repeats in a file (overloads that differ only by type, `#if` branches), the later ones end in `_1`, `_2`.
+
+**Calls resolved**, in any file of the project, with overloads picked by argument labels:
+- Members of the enclosing type, its superclasses, protocols and extensions; global functions; initializers.
+- `x.f()` when the type of `x` is written down: parameters, annotated variables and properties, `Foo(...)`, `Foo.shared`, `as? Foo`, `@Environment(Foo.self)`, and the declared results of functions.
+- A call on a protocol goes to the method of every type that declares conformance.
+- Building a type that has a `body` counts as a call of that `body`, since SwiftUI makes it. `mdlr impact` can then trace a change up through the views that show it.
+- Reading a computed property, passing a function as a value, and `#selector(...)`.
+
+**Matched by name:** when the type of `x` is unknown, `x.f()` resolves only if exactly one type in the project has an `f` with those labels. Collection methods such as `append` and `map`, and `override` methods, are never matched this way.
+
+**Not resolved:**
+- Calls that UIKit, storyboards or Combine make: delegate methods, `viewDidLoad`, `@IBAction`. These have no callers in the graph.
+- Closure parameters without a written type, including `$0`, beyond the match by name above.
+- Types that share a name are treated as one type; calls go to the declaration nearest the calling file.
+
+**Syntax errors:** the grammar doesn't know some newer or rarer syntax. mdlr recovers and marks the unit as partial.
+
 ## Calls matched by name
+
+Rust, TypeScript, Python and Go calls go through this step. Swift calls are resolved as described above.
 
 A call that isn't already a unit id is matched by name to units of the same language. In order, mdlr tries:
 

@@ -4,6 +4,7 @@ Add extractors for additional languages.
 
 - [x] Go extractor (`.go`)
 - [x] Python extractor (`.py`)
+- [x] Swift extractor (`.swift`)
 - [ ] Python and TypeScript import resolution, so calls stop being matched by name
 
 Metrics that capture higher-level modularity concerns.

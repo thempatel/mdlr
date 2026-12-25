@@ -129,7 +129,7 @@ Starting from the changed functions and methods, `impact` walks call edges from 
 
 `graph` holds the full affected subgraph: every reached unit with its `depth` (call hops from the nearest changed unit) and the call edges between them.
 
-Known limits: mdlr reads syntax only, so calls that need type information or run through dynamic dispatch can be missing, and TypeScript and Python calls are matched by name. Code under `#[cfg(test)]` is not traced. Calls matched by name only match units in the same language. See [languages](languages.md) for what each language resolves.
+Known limits: mdlr reads syntax only, so calls that need type information or run through dynamic dispatch can be missing, TypeScript and Python calls are matched by name, and some Swift methods are too. Code under `#[cfg(test)]` is not traced. Calls matched by name only match units in the same language. See [languages](languages.md) for what each language resolves.
 
 **Examples:**
 
