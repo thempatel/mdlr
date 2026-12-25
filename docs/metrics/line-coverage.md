@@ -49,6 +49,22 @@ thresholds:
 
 For an ascending metric, each field names the **low boundary** of that bucket. A value at-or-above the field is in that bucket or better.
 
+## Swift and Xcode
+
+`llvm-cov` exports LCOV from Swift's coverage data. For a Swift package:
+
+```bash
+swift test --enable-code-coverage
+xcrun llvm-cov export -format=lcov \
+  -instr-profile .build/debug/codecov/default.profdata \
+  "$(find .build/ -path '*.xctest/Contents/MacOS/*' -type f | head -1)" > lcov.info
+mdlr check --cov lcov.info
+```
+
+For an app, run `xcodebuild test -enableCodeCoverage YES -derivedDataPath <dir>`. The profile is `<dir>/Build/ProfileData/*/Coverage.profdata`, and the binary to pass is the app's, under `<dir>/Build/Products/`. When the bundle holds an `<App>.debug.dylib`, pass that instead: it has the app's code.
+
+Swift records no branch data, so `uncov_branches` is left out.
+
 ## Interpreting Results
 
 | Symptom                                          | Likely cause                                                                                 |

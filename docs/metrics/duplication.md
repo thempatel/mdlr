@@ -8,7 +8,7 @@
 2. **Matching.** Every run of `cpd.min_tokens` tokens (default 50) is hashed. Runs with the same hash are compared, and each match is extended as far as the tokens keep matching. Copies are looked for across the whole project, and within a single file, whatever folder or diff `check` is limited to.
 3. **Attribution.** Each line of a copy, from its first token to its last, belongs to the smallest unit whose span holds it. A unit's value is its copied lines divided by its total lines.
 
-Constructors whose only statement calls the parent constructor (`super(...)` in TypeScript and JavaScript, `super().__init__(...)` in Python, after an optional docstring) are not reported. Fifty service classes that each start with such a constructor repeat the same tokens, but there is nothing in those constructors to share. Methods copied between the same classes are still reported, however short.
+Constructors whose only statement calls the parent constructor (`super(...)` in TypeScript and JavaScript, `super().__init__(...)` in Python, after an optional docstring, `super.init(...)` in Swift) are not reported, nor is a Swift `init(coder:)` that only calls `fatalError`. Fifty service classes that each start with such a constructor repeat the same tokens, but there is nothing in those constructors to share. Methods copied between the same classes are still reported, however short.
 
 Blank and comment lines inside a copy count as copied, so a fully copied function scores 100%. Lines outside every unit, such as a duplicated import block, are not counted.
 

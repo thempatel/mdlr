@@ -13,7 +13,7 @@ pub struct Span {
 pub enum UnitKind {
     Function, // Standalone functions
     Method,   // Functions attached to structs (have parent)
-    Struct, // Rust structs, TS/JS and Python classes, Go struct and interface types
+    Struct, // Rust structs, TS/JS and Python classes, Go struct and interface types, Swift types
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,7 +36,8 @@ pub struct Unit {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub partial: bool,
     /// True for a constructor whose only statement calls the parent class's
-    /// constructor. Such constructors repeat from class to class but cannot
+    /// constructor, and for a UIKit `init(coder:)` that only calls
+    /// `fatalError`. Such constructors repeat from class to class but cannot
     /// be shared, so `duplication_pct` does not report them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forwards_to_super: bool,

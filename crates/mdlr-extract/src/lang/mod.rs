@@ -5,6 +5,7 @@
 mod go;
 mod python;
 mod rust;
+mod swift;
 mod typescript;
 
 use crate::tokens::TokenRules;
@@ -45,13 +46,20 @@ const RUST_EXTENSIONS: &[&str] = &["rs"];
 const TYPESCRIPT_EXTENSIONS: &[&str] = &["ts", "tsx", "js", "jsx"];
 const PYTHON_EXTENSIONS: &[&str] = &["py", "pyi"];
 const GO_EXTENSIONS: &[&str] = &["go"];
+const SWIFT_EXTENSIONS: &[&str] = &["swift"];
 
 /// Whether `path` is a source file in a supported language, by extension.
 pub fn is_source_path(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    [RUST_EXTENSIONS, TYPESCRIPT_EXTENSIONS, PYTHON_EXTENSIONS, GO_EXTENSIONS]
-        .iter()
-        .any(|exts| exts.contains(&ext))
+    [
+        RUST_EXTENSIONS,
+        TYPESCRIPT_EXTENSIONS,
+        PYTHON_EXTENSIONS,
+        GO_EXTENSIONS,
+        SWIFT_EXTENSIONS,
+    ]
+    .iter()
+    .any(|exts| exts.contains(&ext))
 }
 
 /// The languages, each prepared once per run with the project's file list.
@@ -67,6 +75,7 @@ impl Languages {
                 (TYPESCRIPT_EXTENSIONS, Box::new(typescript::TypeScript)),
                 (PYTHON_EXTENSIONS, Box::new(python::Python)),
                 (GO_EXTENSIONS, Box::new(go::Go::new(root, files))),
+                (SWIFT_EXTENSIONS, Box::new(swift::Swift::new(root, files))),
             ],
         }
     }

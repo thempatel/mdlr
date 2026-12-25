@@ -92,6 +92,7 @@ fn language_of(file: &Path) -> &'static str {
         "ts" | "tsx" | "js" | "jsx" => "typescript",
         "py" | "pyi" => "python",
         "go" => "go",
+        "swift" => "swift",
         _ => "other",
     }
 }
